@@ -466,10 +466,19 @@ local function kit(ui)
 		button.TextTransparency = 0
 		local badge = button:FindFirstChild("Tick")
 		if state == "claimed" and not badge then
-			badge = ui.tickBadge(button, UDim2.new(0, 10, 0.5, 0), 24)
+			badge = ui.tickBadge(button, UDim2.new(0, -12, 0.5, 0), 20)
 		end
 		if badge then
 			badge.Visible = state == "claimed"
+		end
+		-- the word moves over so the badge never sits on it (the badge is placed
+		-- inside that padding, at a negative offset)
+		local padding = button:FindFirstChildOfClass("UIPadding")
+		if padding then
+			if not button:GetAttribute("PadLeft") then
+				button:SetAttribute("PadLeft", padding.PaddingLeft.Offset)
+			end
+			padding.PaddingLeft = UDim.new(0, if state == "claimed" then 26 else button:GetAttribute("PadLeft"))
 		end
 	end
 

@@ -71,6 +71,7 @@ return function(ui)
 	local dailyWindow, dailyList = ui.window("DailyWindow", "DAILY REWARDS")
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, dailyList)
 	local top = ui.card(dailyList, 0, 74)
+	top.Size = UDim2.new(1, -20, 0, 74)
 	local status = ui.label(top, UDim2.fromOffset(12, 8), UDim2.new(0.66, -18, 0, 36), 20, LEFT)
 	status.TextWrapped = true
 	local streakFill = ui.bar(top, UDim2.fromOffset(12, 52), UDim2.new(0.66, -22, 0, 12))
@@ -88,19 +89,20 @@ return function(ui)
 		local frame, icon, what, tick
 		if finale then
 			-- the last day gets the whole width and a gold banner
-			frame = ui.card(dailyList, 2, 126)
+			frame = ui.card(dailyList, 2, 100)
+			frame.Size = UDim2.new(1, -20, 0, 100) -- lines up with the day tiles
 			local heading = ui.label(frame, UDim2.fromOffset(8, 5), UDim2.new(1, -16, 0, 22), 20)
 			heading.Text = "DAY " .. day .. "  ·  GRAND FINALE"
 			heading.TextColor3 = Config.Theme.Gold
-			icon = Icons.holder(frame, UDim2.new(0, 40, 0, 76), UDim2.fromOffset(52, 52))
-			what = ui.label(frame, UDim2.fromOffset(76, 30), UDim2.new(1, -86, 1, -36), 16, LEFT)
-			tick = ui.tickBadge(frame, UDim2.new(1, -20, 0, 18), 28)
+			icon = Icons.holder(frame, UDim2.new(0, 36, 0, 62), UDim2.fromOffset(48, 48))
+			what = ui.label(frame, UDim2.fromOffset(70, 32), UDim2.new(1, -78, 1, -38), 16, LEFT)
+			tick = ui.tickBadge(frame, UDim2.fromOffset(56, 78), 22) -- on the icon's corner
 		else
 			frame = ui.card(dayGrid, day)
 			ui.label(frame, UDim2.fromOffset(2, 4), UDim2.new(1, -4, 0, 18), 16).Text = "DAY " .. day
 			icon = Icons.holder(frame, UDim2.new(0.5, 0, 0, 43), UDim2.fromOffset(34, 34))
 			what = ui.label(frame, UDim2.fromOffset(3, 64), UDim2.new(1, -6, 0, 44), 14)
-			tick = ui.tickBadge(frame, UDim2.new(1, -13, 0, 13), 22)
+			tick = ui.tickBadge(frame, UDim2.new(0.5, 17, 0, 54), 20) -- on the icon's corner, clear of text and edges
 		end
 		Icons.draw(Config.RewardIcon(reward), icon)
 		what.TextWrapped = true
