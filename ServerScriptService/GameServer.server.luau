@@ -59,7 +59,7 @@ do
 		return a.Magnitude < b.Magnitude
 	end)
 	-- spots for the +1 slot perk, in the gaps between the grid
-	for _, gap in { Vector2.new(0.5, 0.5), Vector2.new(-0.5, -0.5), Vector2.new(-0.5, 0.5), Vector2.new(0.5, -0.5), Vector2.new(1.5, 0.5) } do
+	for _, gap in { Vector2.new(0.5, 0.5), Vector2.new(-0.5, -0.5), Vector2.new(-0.5, 0.5), Vector2.new(0.5, -0.5), Vector2.new(1.5, 0.5), Vector2.new(-1.5, -0.5), Vector2.new(-0.5, 1.5) } do
 		table.insert(slots, gap * Config.Ducks.GridSpacing)
 	end
 end
@@ -376,6 +376,15 @@ local function publish(player)
 	player:SetAttribute("MergeTier", mergeableTier(data))
 	player:SetAttribute("LuckSeconds", math.ceil(data.luckSeconds))
 	player:SetAttribute("Discovered", Progression.discover(data))
+	Progression.milestones(player, session)
+	player:SetAttribute("DexCount", #data.dex)
+	player:SetAttribute("LuckBonus", Config.LuckBonus(data))
+	player:SetAttribute("CoinBonus", Config.CoinBonus(data))
+	player:SetAttribute("HatchWait", Config.HatchWait(data))
+	player:SetAttribute("Gems", data.gems)
+	for key in Config.GemUpgrades do
+		player:SetAttribute("Up" .. key, Config.UpgradeLevel(data, key))
+	end
 	player:SetAttribute("Mutations", table.concat(data.mutations, ","))
 	local counts = table.create(#Config.Tiers, 0)
 	for _, duck in data.ducks do
@@ -402,9 +411,9 @@ local function publish(player)
 	end
 end
 
-local function rollTier(lucky, weights, rebirths)
+local function rollTier(lucky, weights, rebirths, bonus)
 	local roll = random:NextNumber() * 100
-	for index, percent in Config.EggOdds(lucky, weights, rebirths) do
+	for index, percent in Config.EggOdds(lucky, weights, rebirths, bonus) do
 		roll -= percent
 		if roll <= 0 then
 			return index
@@ -428,7 +437,7 @@ end
 local function buyEgg(player, originIndex)
 	local island = originIndex and Config.Islands[originIndex]
 	local session = sessions[player]
-	if not session or os.clock() - session.lastBuy < Config.Egg.BuyCooldown then
+	if not session or os.clock() - session.lastBuy < Config.Egg.BuyCooldown * Config.HatchWait(session.data) then
 		return
 	end
 	session.lastBuy = os.clock()
@@ -459,7 +468,7 @@ local function buyEgg(player, originIndex)
 		else
 			data.eggsBought += 1
 		end
-		local tier = rollTier(data.luckSeconds > 0, island and island.Odds, data.rebirths)
+		local tier = rollTier(data.luckSeconds > 0, island and island.Odds, data.rebirths, Config.LuckBonus(data))
 		local mutation = rollMutation(island and island.MutationBoost)
 		local duck = Config.MakeDuck(tier, if island then originIndex else 0, mutation)
 		table.insert(data.ducks, duck)
@@ -538,6 +547,8 @@ local function rebirth(player)
 		return
 	end
 	data.rebirths += 1
+	local gems = Config.GemReward(data.rebirths)
+	data.gems += gems
 	data.coins = Config.StartingCoins
 	data.eggsBought = 0
 	data.islandEggs = {}
@@ -551,7 +562,7 @@ local function rebirth(player)
 	publish(player)
 	Progression.applySpeed(player)
 	refreshBadge(player)
-	feedbackRemote:FireClient(player, "Rebirth", Config.RebirthMultiplier(data.rebirths))
+	feedbackRemote:FireClient(player, "Rebirth", Config.RebirthMultiplier(data.rebirths), gems)
 end
 
 -- Turns 3 ducks of one tier into 1 of the next. Plain ducks are used before
@@ -658,8 +669,38 @@ local function redeem(player, text)
 	end
 end
 
+local function inFrenzy(session)
+	return (session.frenzyEnds or 0) > workspace:GetServerTimeNow()
+end
+
+-- each press fills the meter; a full meter starts the frenzy
+local function quack(player)
+	local session = sessions[player]
+	local frenzy = Config.Frenzy
+	if not session or inFrenzy(session) or os.clock() - (session.lastQuack or 0) < frenzy.PressGap then
+		return
+	end
+	session.lastQuack = os.clock()
+	session.frenzy = (session.frenzy or 0) + frenzy.PerPress
+	if session.frenzy >= 100 then
+		session.frenzy = 0
+		session.frenzyEnds = workspace:GetServerTimeNow() + frenzy.Seconds
+		player:SetAttribute("FrenzyEndsAt", session.frenzyEnds)
+		-- drops already waiting speed up too
+		for _, duck in session.ducks do
+			duck.nextDrop = math.min(duck.nextDrop, os.clock() + Config.Tiers[duck.tier].DropInterval / frenzy.DropSpeed)
+		end
+		feedbackRemote:FireClient(player, "Frenzy", frenzy.Seconds)
+	end
+	player:SetAttribute("Frenzy", session.frenzy)
+end
+
 actionRemote.OnServerEvent:Connect(function(player, action, argument)
-	if action == "Merge" then
+	if action == "Quack" then
+		quack(player)
+	elseif action == "Upgrade" then
+		Progression.buyUpgrade(player, argument)
+	elseif action == "Merge" then
 		merge(player)
 	elseif action == "MergeAll" then
 		merge(player, true)
@@ -926,6 +967,27 @@ end
 
 Crystals.build()
 
+-- a giant coin lands on a random island that somebody here has unlocked
+task.spawn(function()
+	while true do
+		task.wait(Config.MegaCoin.Every)
+		local open = {}
+		for index, island in Config.Islands do
+			for _, session in sessions do
+				if session.data.rebirths >= island.Rebirths then
+					table.insert(open, index)
+					break
+				end
+			end
+		end
+		if #open > 0 then
+			local index = open[random:NextInteger(1, #open)]
+			Crystals.dropCoin(index)
+			feedbackRemote:FireAllClients("MegaCoin", index)
+		end
+	end
+end)
+
 local lastTick = os.clock()
 while true do
 	task.wait(Config.Server.Tick)
@@ -940,12 +1002,17 @@ while true do
 		end
 
 		-- Auto-Collect pass: pull orbs from your own plot into the bag
-		local magnet = Config.Shop.AutoCollect
-		if Shop.has(player, "AutoCollect") and now - (session.lastPull or 0) >= magnet.Interval then
+		local magnet
+		if Shop.has(player, "AutoCollect") then
+			magnet = { Interval = Config.Shop.AutoCollect.Interval, Orbs = Config.Shop.AutoCollect.OrbsPerPull }
+		else
+			magnet = Config.GemUpgrades.Collect.Levels[Config.UpgradeLevel(data, "Collect")]
+		end
+		if magnet and now - (session.lastPull or 0) >= magnet.Interval then
 			session.lastPull = now
 			local pulled = {}
 			for _, orb in folderIn(plotModel(session.plot), "Orbs"):GetChildren() do
-				if session.carried >= Config.Orbs.MaxCarried or #pulled >= magnet.OrbsPerPull then
+				if session.carried >= Config.Orbs.MaxCarried or #pulled >= magnet.Orbs then
 					break
 				end
 				session.carried = math.min(Config.Orbs.MaxCarried, session.carried + orb:GetAttribute("Count"))
@@ -962,7 +1029,7 @@ while true do
 
 		for _, duck in session.ducks do
 			if now >= duck.nextDrop then
-				duck.nextDrop = now + Config.Tiers[duck.tier].DropInterval
+				duck.nextDrop = now + Config.Tiers[duck.tier].DropInterval / (if inFrenzy(session) then Config.Frenzy.DropSpeed else 1)
 				dropOrb(session, duck)
 			end
 		end
@@ -979,6 +1046,10 @@ while true do
 			feedbackRemote:FireClient(player, "Crystal", burst)
 			Rewards.progress(player, "Crystal", 1)
 			publish(player)
+		end
+
+		if Crystals.touchCoin(player, session, root, Progression.orbMultiplier()) then
+			feedbackRemote:FireClient(player, "MegaBurst", Config.MegaCoin.Orbs)
 		end
 
 		local picked = 0
@@ -1016,7 +1087,7 @@ while true do
 		then
 			session.lastSell = now
 			local bonus = if Shop.has(player, "DoubleCoins") then Config.Shop.DoubleCoins.Multiplier else 1
-			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * bonus + 0.5)
+			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * Config.CoinBonus(session.data) * bonus + 0.5)
 			session.data.coins += earned
 			session.carried = 0
 			session.carriedValue = 0

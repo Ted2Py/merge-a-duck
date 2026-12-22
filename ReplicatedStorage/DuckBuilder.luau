@@ -372,7 +372,14 @@ function DuckBuilder.applySkin(model, key, floorTop)
 		end
 	end
 
-	if key == "Golden" then
+	if key == "Crowned" then
+		ring("SkinRing", h * 0.55, 0.45, 0.14)
+		crown(kit(model), 0, 2.02, -0.45, 1)
+		local mesh = model:FindFirstChildWhichIsA("MeshPart")
+		if mesh then
+			mesh.Reflectance = skin.Reflectance
+		end
+	elseif key == "Golden" then
 		ring("SkinRing", h * 0.55, 0.45, 0.14)
 		local mesh = model:FindFirstChildWhichIsA("MeshPart")
 		if mesh then

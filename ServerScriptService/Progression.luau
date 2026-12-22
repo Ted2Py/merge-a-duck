@@ -27,18 +27,31 @@ end
 -- ---------- hatch announcements ----------
 function Progression.announce(player, tier, plotIndex, mutation)
 	local rare = Config.Mutations[mutation]
-	if tier < Config.Announce.MinTier and not (rare and rare.Announce) then
+	if tier < Config.Announce.MinTier and not rare then
 		return
 	end
 	-- wait for the hatch animation so the banner doesn't spoil it
 	local name = player.DisplayName
-	task.delay(Config.HatchSeconds, hooks.broadcast, "Announce", 0, name, tier, plotIndex, nil, mutation)
+	local wait = if Config.IsShowcase(tier, mutation) then Config.Showcase.Seconds else Config.HatchSeconds
+	task.delay(wait, hooks.broadcast, "Announce", 0, name, tier, plotIndex, nil, mutation)
 end
 
 -- ---------- duck index ----------
 -- Records every tier the player owns; returns the list as "1,2,5"
 function Progression.discover(data)
+	-- saves from before the dex: count what the old lists remember
+	if #data.dex == 0 then
+		for _, tier in data.discovered do
+			table.insert(data.dex, tier)
+		end
+		for _, found in data.mutations do
+			table.insert(data.dex, Config.MakeDuck(found % 10, 0, found // 10))
+		end
+	end
 	for _, duck in data.ducks do
+		if not table.find(data.dex, duck) then
+			table.insert(data.dex, duck)
+		end
 		local tier = Config.DuckTier(duck)
 		if not table.find(data.discovered, tier) then
 			table.insert(data.discovered, tier)
@@ -50,6 +63,25 @@ function Progression.discover(data)
 		end
 	end
 	return table.concat(data.discovered, ",")
+end
+
+-- Announces newly reached Index milestones and hands out their skin
+function Progression.milestones(player, session)
+	local data = session.data
+	local count = #data.dex
+	for _, step in Config.Milestones do
+		if count >= step.Count then
+			if step.Skin and not table.find(data.skins, step.Skin) then
+				table.insert(data.skins, step.Skin)
+				data.skin = step.Skin
+				hooks.respawnDucks(session)
+			end
+			if session.dexSeen and session.dexSeen < step.Count then
+				hooks.feedback(player, "Milestone", step.Count, step.Text)
+			end
+		end
+	end
+	session.dexSeen = count
 end
 
 -- ---------- playtime gifts (per visit) ----------
@@ -112,6 +144,10 @@ function Progression.useSkin(player, key)
 	local data = session.data
 	local message
 	if not table.find(data.skins, key) then
+		if skin.Milestone then
+			hooks.feedback(player, "Error", 0, "Discover " .. skin.Milestone .. " ducks in the Index", "Shop")
+			return
+		end
 		if data.coins < skin.Price then
 			hooks.feedback(player, "Error", 0, "Need " .. (skin.Price - data.coins) .. " more coins", "Shop")
 			return
@@ -166,6 +202,27 @@ function Progression.buyPerk(player, key)
 		Progression.applySpeed(player)
 		hooks.publish(player)
 		hooks.feedback(player, "Perk", 0, perk.Name .. " upgraded!")
+	end
+end
+
+-- ---------- gem upgrades ----------
+function Progression.buyUpgrade(player, key)
+	local session = hooks.getSession(player)
+	local upgrade = type(key) == "string" and Config.GemUpgrades[key]
+	if not session or not upgrade then
+		return
+	end
+	local data = session.data
+	local level = Config.UpgradeLevel(data, key)
+	if level >= upgrade.MaxLevel then
+		hooks.feedback(player, "Error", 0, upgrade.Name .. " is maxed out", "Rebirth")
+	elseif data.gems < upgrade.Cost then
+		hooks.feedback(player, "Error", 0, "Rebirth to earn Gems", "Rebirth")
+	else
+		data.gems -= upgrade.Cost
+		data.upgrades[key] = level + 1
+		hooks.publish(player)
+		hooks.feedback(player, "Perk", 0, upgrade.Name .. " level " .. (level + 1) .. "!")
 	end
 end
 

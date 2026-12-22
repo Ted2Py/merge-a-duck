@@ -357,7 +357,9 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		shake(eggButton)
 		float("-" .. short(amount), Color3.fromRGB(255, 120, 120))
 		-- reveal the result when the egg animation (WorldFX) finishes
-		task.delay(Config.HatchSeconds, function()
+		-- a rare one is named as its showcase egg bursts
+		local wait = if Config.IsShowcase(tier, mutation) then Config.Showcase.Seconds * Config.Showcase.Burst else Config.HatchSeconds
+		task.delay(wait, function()
 			play("Hatch")
 			local mutated = mutation and Config.Mutations[mutation]
 			if mutated then
@@ -371,6 +373,7 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		pop(coins)
 		shake(rebirthButton)
 		float("x" .. amount .. " coins", Color3.fromRGB(220, 150, 255))
+		float("+" .. text .. " GEMS", Color3.fromRGB(110, 235, 255))
 		showToast("REBIRTH! Everything now sells for x" .. amount, Color3.fromRGB(220, 150, 255))
 	elseif kind == "Merge" then
 		play("Merge")
@@ -521,7 +524,7 @@ do
 			task.spawn(function()
 				while auto do
 					actionRemote:FireServer("BuyEgg", player:GetAttribute("BuyContext"))
-					task.wait(unlocks.AutoInterval)
+					task.wait(unlocks.AutoInterval * (player:GetAttribute("HatchWait") or 1))
 				end
 			end)
 		end
@@ -533,6 +536,58 @@ do
 		elseif kind == "Travel" then
 			play("Unlock")
 			showToast(message .. "!", Color3.fromRGB(150, 220, 255))
+		end
+	end)
+end
+
+-- Quack button: every press fills the meter; full = Quack Frenzy
+do
+	local frenzy = Config.Frenzy
+	local button = panel("TextButton", "Quack", Color3.fromRGB(255, 150, 30), UDim2.fromOffset(frenzy.ButtonSize.X, frenzy.ButtonSize.Y), UDim2.new(), gui)
+	button.AnchorPoint = Vector2.new(0.5, 1)
+	button.Text = ""
+	button:FindFirstChildOfClass("UIPadding"):Destroy()
+	local meter = make("Frame", { Name = "Meter", Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(255, 225, 60), BorderSizePixel = 0 }, button)
+	meter:SetAttribute("Plain", true)
+	make("UICorner", { CornerRadius = UDim.new(0.25, 0) }, meter)
+	local label = make("TextLabel", { Name = "Label", Position = UDim2.fromScale(0.05, 0.1), Size = UDim2.fromScale(0.9, 0.8), BackgroundTransparency = 1, ZIndex = 2 }, button)
+	style(label, 22)
+
+	local function place()
+		local portrait = gui.AbsoluteSize.Y > gui.AbsoluteSize.X
+		button.Position = UDim2.fromScale(0.5, if portrait then frenzy.Portrait else frenzy.Landscape)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+	place()
+
+	button.Activated:Connect(function()
+		pop(button)
+		actionRemote:FireServer("Quack")
+		if (player:GetAttribute("FrenzyEndsAt") or 0) <= workspace:GetServerTimeNow() then
+			play("Quack")
+			float("Quack!", Color3.fromRGB(255, 235, 120))
+		end
+	end)
+	feedbackRemote.OnClientEvent:Connect(function(kind)
+		if kind == "Frenzy" then
+			play("Unlock")
+			shake(button)
+			float("QUACK FRENZY!", Color3.fromRGB(255, 200, 40))
+			showToast("QUACK FRENZY! Ducks drop coins " .. frenzy.DropSpeed .. "x faster", Color3.fromRGB(255, 225, 90))
+		end
+	end)
+	task.spawn(function()
+		while true do
+			local left = (player:GetAttribute("FrenzyEndsAt") or 0) - workspace:GetServerTimeNow()
+			if left > 0 then
+				meter.Size = UDim2.fromScale(math.clamp(left / frenzy.Seconds, 0, 1), 1)
+				label.Text = "FRENZY " .. math.ceil(left) .. "s"
+			else
+				local filled = player:GetAttribute("Frenzy") or 0
+				meter.Size = UDim2.fromScale(filled / 100, 1)
+				label.Text = if filled > 0 then "QUACK! " .. filled .. "%" else "QUACK!"
+			end
+			task.wait(0.1)
 		end
 	end)
 end

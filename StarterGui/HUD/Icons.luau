@@ -182,13 +182,21 @@ function draw.Sparkle(f)
 	shape(f, 50, 50, 36, 36, WHITE, 0.2, 45, false)
 end
 
+-- drawing name -> GameConfig.HudImages name, where they differ
+local ALIAS = { Coins = "Coin", Rebirth = "Trophy" }
+
 -- Fills a square frame with the named icon, replacing what was there
 function Icons.draw(name, holder)
 	holder:ClearAllChildren()
 	local square = Instance.new("UIAspectRatioConstraint")
 	square.Parent = holder
-	local image = Config.MenuImages[name]
-	if image and image ~= "" then
+	-- uploaded art wins; the drawing below is the fallback
+	local key = ALIAS[name] or name
+	local image = Config.HudImages[key]
+	if (not image or image == "") and string.sub(key, 1, 3) == "Egg" then
+		image = Config.HudImages.Egg
+	end
+	if image and string.match(image, "^rbxassetid://%d+") then
 		local picture = Instance.new("ImageLabel")
 		picture.Size = UDim2.fromScale(1, 1)
 		picture.BackgroundTransparency = 1

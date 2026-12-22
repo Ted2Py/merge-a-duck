@@ -45,6 +45,9 @@ local function defaults()
 		daily = {}, -- { day, lastDay, lastTime }
 		follow = true, -- best duck walks behind the player
 		luckSeconds = 0, -- luck boost time left, counts down while playing
+		dex = {}, -- every duck number (rarity + island + mutation) ever owned
+		gems = 0, -- from rebirths
+		upgrades = {}, -- [upgrade key] = level bought with gems
 	}
 end
 

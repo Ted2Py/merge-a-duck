@@ -93,6 +93,93 @@ function Crystals.update(player, session, root, golden)
 	return nil
 end
 
+-- ---------- giant mega coin ----------
+local coin -- { island, position, model, taken = {[userId] = true} }
+
+local function burstOrb(player, from, position, color, value, delay, lifetime)
+	local orb = Instance.new("Part")
+	orb.Name = "Orb"
+	orb.Shape = Enum.PartType.Ball
+	orb.Size = Vector3.one * Config.Orbs.Size
+	orb.Material = Enum.Material.Neon
+	orb.Color = color
+	orb.Anchored, orb.CanCollide, orb.CanTouch, orb.CanQuery, orb.CastShadow = true, false, false, false, false
+	orb.CollisionGroup = Config.Collision.Orbs
+	orb.Position = position
+	orb:SetAttribute("Value", value)
+	orb:SetAttribute("Owner", player.UserId)
+	orb:SetAttribute("ReadyAt", os.clock() + delay)
+	orb:SetAttribute("From", from)
+	orb.Parent = orbFolder
+	Debris:AddItem(orb, lifetime)
+end
+
+function Crystals.dropCoin(index)
+	local settings = Config.MegaCoin
+	local island = Config.Islands[index]
+	local ground = workspace.World.Islands[island.Key].Ground
+	local top = ground.Position.Y + ground.Size.X / 2
+	local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
+	local position = Vector3.new(ground.Position.X, top, ground.Position.Z) + outward * settings.Distance
+
+	if coin then
+		coin.model:Destroy()
+	end
+	local model = Instance.new("Model")
+	model.Name = "MegaCoin"
+	local centre = CFrame.new(position + Vector3.new(0, settings.Size / 2 + 1, 0))
+	local function disc(thickness, size, color, material)
+		local part = Instance.new("Part")
+		part.Shape = Enum.PartType.Cylinder -- its flat faces point along X
+		part.Size = Vector3.new(thickness, size, size)
+		part.CFrame = centre
+		part.Color = color
+		part.Material = material
+		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+		part.Parent = model
+		return part
+	end
+	local body = disc(1, settings.Size, Color3.fromRGB(255, 195, 30), Enum.Material.Metal)
+	disc(1.3, settings.Size * 0.62, Color3.fromRGB(255, 232, 110), Enum.Material.Neon)
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness = body.Color, 18, 2
+	light.Parent = body
+	model.PrimaryPart = body
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	model.Parent = workspace.World
+	coin = { island = index, position = position, model = model, taken = {} }
+	local this = coin
+	task.delay(settings.Lifetime, function()
+		if coin == this then
+			coin.model:Destroy()
+			coin = nil
+		end
+	end)
+	return position
+end
+
+-- True when this player just burst the coin (once each, unlocked islands only)
+function Crystals.touchCoin(player, session, root, golden)
+	local settings = Config.MegaCoin
+	if not coin or coin.taken[player.UserId] then
+		return false
+	end
+	local island = Config.Islands[coin.island]
+	local away = root.Position - coin.position
+	if session.data.rebirths < island.Rebirths or Vector2.new(away.X, away.Z).Magnitude > settings.Radius or math.abs(away.Y) > settings.Size + 4 then
+		return false
+	end
+	coin.taken[player.UserId] = true
+	local from = coin.position + Vector3.new(0, settings.Size / 2 + 1, 0)
+	for _ = 1, settings.Orbs do
+		local angle = random:NextNumber(0, math.pi * 2)
+		local reach = random:NextNumber(3, settings.Scatter)
+		local spot = coin.position + Vector3.new(math.cos(angle) * reach, Config.Orbs.Size / 2, math.sin(angle) * reach)
+		burstOrb(player, from, spot, Color3.fromRGB(255, 205, 40), island.CrystalValue * settings.ValueTimes * golden, Config.Crystals.PickupDelay, settings.OrbLifetime)
+	end
+	return true
+end
+
 -- This player's crystal orbs within reach
 function Crystals.orbsFor(player)
 	local mine = {}

@@ -97,7 +97,8 @@ return function(ui)
 	local function describeBoost()
 		local boost = Config.Shop.LuckBoost
 		local rebirths = player:GetAttribute("Rebirths") or 0
-		local normal, lucky = Config.EggOdds(false, nil, rebirths), Config.EggOdds(true, nil, rebirths)
+		local bonus = player:GetAttribute("LuckBonus")
+		local normal, lucky = Config.EggOdds(false, nil, rebirths, bonus), Config.EggOdds(true, nil, rebirths, bonus)
 		local parts = {}
 		for index = boost.MinTier, #Config.Tiers do
 			table.insert(parts, Config.Tiers[index].Name .. " " .. percent(normal[index]) .. ">" .. percent(lucky[index]))
@@ -170,7 +171,8 @@ return function(ui)
 		for key, use in skinButtons do
 			local has = table.find(ownedSkins, key) ~= nil
 			local worn = player:GetAttribute("Skin") == key
-			use.Text = if worn then "REMOVE" elseif has then "EQUIP" else Config.Skins[key].Price .. " coins"
+			local skin = Config.Skins[key]
+			use.Text = if worn then "REMOVE" elseif has then "EQUIP" elseif skin.Milestone then "Index " .. skin.Milestone else skin.Price .. " coins"
 			use.BackgroundColor3 = if worn then Color3.fromRGB(255, 140, 30) elseif has then Color3.fromRGB(60, 150, 230) else Config.Theme.Gold
 		end
 		local left = player:GetAttribute("LuckSeconds") or 0
@@ -178,10 +180,11 @@ return function(ui)
 		shopButton.Text = if left > 0 then clock else "SHOP"
 		shopButton:SetAttribute("Icon", if left > 0 then "Clover" else "Shop")
 		describeBoost()
-		local odds = Config.EggOdds(left > 0, nil, player:GetAttribute("Rebirths") or 0)
+		local bonus = player:GetAttribute("LuckBonus")
+		local odds = Config.EggOdds(left > 0, nil, player:GetAttribute("Rebirths") or 0, bonus)
 		-- the list shows the odds of the egg the BUY button is selling
 		local island = Config.Islands[player:GetAttribute("BuyContext") or 0]
-		local shown = if island then Config.EggOdds(left > 0, island.Odds, player:GetAttribute("Rebirths") or 0) else odds
+		local shown = if island then Config.EggOdds(left > 0, island.Odds, player:GetAttribute("Rebirths") or 0, bonus) else odds
 		local eggName = if island then string.upper(island.EggName) else "EGG"
 		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (2x luck " .. clock .. ")" else "")
 		for index, tier in Config.Tiers do

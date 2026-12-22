@@ -106,9 +106,62 @@ return function(ui)
 	-- ---------- duck index ----------
 	local indexWindow, indexList = window("IndexWindow", "DUCK INDEX")
 	toggle(indexButton, indexWindow)
+	-- taller than the other windows, so a whole card fits under the progress bar
+	indexWindow.Size = UDim2.fromScale(0.56, 0.96)
+	indexWindow.Position = UDim2.fromScale(0.5, 0.5)
 	make("UIGridLayout", { CellSize = UDim2.fromOffset(126, 170), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, indexList)
 
 	local percent = Config.Percent
+
+	-- milestone progress above the cards
+	indexList.Position = UDim2.fromOffset(0, 98)
+	indexList.Size = UDim2.new(1, 0, 1, -99)
+	local progress = make("Frame", { Name = "Milestones", Position = UDim2.fromOffset(6, 40), Size = UDim2.new(1, -12, 0, 54), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0 }, indexWindow)
+	make("UICorner", { CornerRadius = UDim.new(0, 10) }, progress)
+	local progressText = make("TextLabel", { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 22), BackgroundTransparency = 1 }, progress)
+	style(progressText, 19)
+	local nextText = make("TextLabel", { Position = UDim2.fromOffset(8, 36), Size = UDim2.new(1, -16, 0, 16), BackgroundTransparency = 1 }, progress)
+	style(nextText, 15)
+	nextText.TextColor3 = Color3.fromRGB(255, 215, 90)
+	local track = make("Frame", { Position = UDim2.new(0, 12, 0, 24), Size = UDim2.new(1, -30, 0, 11), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, progress)
+	track:SetAttribute("Plain", true)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Config.Theme.Emerald, BorderSizePixel = 0 }, track)
+	fill:SetAttribute("Plain", true)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+	local last = Config.Milestones[#Config.Milestones].Count
+	local marks = {}
+	for i, step in Config.Milestones do
+		local mark = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(step.Count / last, 0.5), Size = UDim2.fromOffset(16, 16), BorderSizePixel = 0 }, track)
+		mark:SetAttribute("Plain", true)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, mark)
+		make("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1) }, mark)
+		marks[i] = mark
+	end
+	local function refreshProgress()
+		local count = player:GetAttribute("DexCount") or 0
+		local upcoming
+		for i, step in Config.Milestones do
+			marks[i].BackgroundColor3 = if count >= step.Count then Config.Theme.Gold else Config.Theme.Grey
+			if not upcoming and count < step.Count then
+				upcoming = step
+			end
+		end
+		fill.Size = UDim2.fromScale(math.clamp(count / last, 0, 1), 1)
+		progressText.Text = "Discovered " .. math.min(count, last) .. "/" .. last
+		nextText.Text = if upcoming then "At " .. upcoming.Count .. ": " .. upcoming.Text else "All rewards unlocked!"
+	end
+	player:GetAttributeChangedSignal("DexCount"):Connect(refreshProgress)
+	refreshProgress()
+	ui.feedbackRemote.OnClientEvent:Connect(function(kind, amount, message)
+		if kind == "Milestone" then
+			ui.play("Unlock")
+			ui.pop(indexButton)
+			ui.shake(indexButton)
+			ui.float(amount .. " DUCKS FOUND!", Color3.fromRGB(255, 220, 60))
+			ui.showToast("Index reward: " .. message, Color3.fromRGB(255, 220, 90))
+		end
+	end)
 
 	-- the same model (and accessories) as the duck on your plot, lit evenly and untinted
 	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
@@ -177,7 +230,7 @@ return function(ui)
 				known[tonumber(value)] = true
 			end
 		end
-		local odds = Config.EggOdds((player:GetAttribute("LuckSeconds") or 0) > 0, nil, player:GetAttribute("Rebirths") or 0)
+		local odds = Config.EggOdds((player:GetAttribute("LuckSeconds") or 0) > 0, nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
 		local found = string.split(player:GetAttribute("Mutations") or "", ",")
 		for index, card in cards do
 			for number, badge in card.badges do
@@ -337,11 +390,49 @@ return function(ui)
 		line.after.Position = UDim2.new(if before then 0.76 else 0.26, 0, 0, line.after.Position.Y.Offset)
 		line.after.Size = UDim2.new(if before then 0.2 else 0.72, 0, 0, 32)
 	end
-	local tokensRow = row(3, 30)
+	-- two tabs: the rebirth itself, and the permanent upgrades it pays for
+	local rebirthRows = { top, rewards }
+	local upgradeRows = {}
+	local tabs = make("Frame", { Name = "Tabs", Size = UDim2.new(1, -10, 0, 34), BackgroundTransparency = 1, LayoutOrder = 0 }, rebirthList)
+	local function tab(name, text, x)
+		local button = panel("TextButton", name, Config.Theme.Grey, UDim2.new(0.5, -3, 1, 0), UDim2.new(x, if x > 0 then 3 else 0, 0, 0), tabs)
+		button.Text = text
+		style(button, 20)
+		return button
+	end
+	local rebirthTab = tab("RebirthTab", "REBIRTH", 0)
+	local upgradeTab = tab("UpgradeTab", "UPGRADES", 0.5)
+
+	local gemInfoRow = row(3, 30)
+	table.insert(rebirthRows, gemInfoRow)
+	local gemInfo = rowText(gemInfoRow, UDim2.fromOffset(10, 3), UDim2.new(1, -20, 1, -6), 19)
+	gemInfo.TextColor3 = Color3.fromRGB(110, 235, 255)
+
+	local gemRow = row(10, 30)
+	table.insert(upgradeRows, gemRow)
+	local gems = rowText(gemRow, UDim2.fromOffset(10, 3), UDim2.new(1, -20, 1, -6), 20)
+	gems.TextColor3 = Color3.fromRGB(110, 235, 255)
+	local gemRows = {}
+	for key, upgrade in Config.GemUpgrades do
+		local frame = row(10 + upgrade.Order, 58)
+		frame.Name = "Gem" .. key
+		table.insert(upgradeRows, frame)
+		local label = rowText(frame, UDim2.fromOffset(10, 6), UDim2.new(0.62, -10, 1, -12), 19)
+		local buy = rowButton(frame, "Buy", 7)
+		buy.Activated:Connect(function()
+			ui.pop(buy)
+			ui.actionRemote:FireServer("Upgrade", key)
+		end)
+		gemRows[key] = { label = label, buy = buy }
+	end
+
+	local tokensRow = row(20, 30)
+	table.insert(upgradeRows, tokensRow)
 	local tokens = rowText(tokensRow, UDim2.fromOffset(10, 3), UDim2.new(1, -20, 1, -6), 20)
 	local perkRows = {}
 	for key, perk in Config.Perks do
-		local frame = row(3 + perk.Order, 58)
+		local frame = row(20 + perk.Order, 58)
+		table.insert(upgradeRows, frame)
 		local label = rowText(frame, UDim2.fromOffset(10, 6), UDim2.new(0.62, -10, 1, -12), 19)
 		local buy = rowButton(frame, "Buy", 7)
 		buy.Activated:Connect(function()
@@ -350,6 +441,30 @@ return function(ui)
 		end)
 		perkRows[key] = { label = label, buy = buy }
 	end
+
+	local function showTab(upgrades)
+		for _, frame in rebirthRows do
+			frame.Visible = not upgrades
+		end
+		for _, frame in upgradeRows do
+			frame.Visible = upgrades
+		end
+		rebirthTab.BackgroundColor3 = if upgrades then Config.Theme.Grey else Color3.fromRGB(170, 90, 230)
+		upgradeTab.BackgroundColor3 = if upgrades then Color3.fromRGB(170, 90, 230) else Config.Theme.Grey
+		rebirthList.CanvasPosition = Vector2.zero
+	end
+	rebirthTab.Activated:Connect(function()
+		ui.pop(rebirthTab)
+		ui.play("Collect")
+		showTab(false)
+	end)
+	upgradeTab.Activated:Connect(function()
+		ui.pop(upgradeTab)
+		ui.play("Collect")
+		showTab(true)
+	end)
+	showTab(false)
+
 	local function refreshRebirth()
 		local rebirths = player:GetAttribute("Rebirths") or 0
 		info.Text = "Rebirth " .. (rebirths + 1) .. "\nCost: " .. ui.short(player:GetAttribute("RebirthCost") or 0)
@@ -364,6 +479,18 @@ return function(ui)
 			local rate = Config.RebirthBonus.SpeedPerRebirth * 100
 			showLine(3, "SPEED", "+" .. math.floor(rate * rebirths + 0.5) .. "%", "+" .. math.floor(rate * (rebirths + 1) + 0.5) .. "%")
 		end
+		gemInfo.Text = "Also earns " .. Config.GemReward(rebirths + 1) .. " Gem(s) for upgrades"
+
+		local haveGems = player:GetAttribute("Gems") or 0
+		gems.Text = "Gems: " .. haveGems
+		for key, line in gemRows do
+			local upgrade = Config.GemUpgrades[key]
+			local level = player:GetAttribute("Up" .. key) or 0
+			line.label.Text = upgrade.Name .. "  " .. level .. "/" .. upgrade.MaxLevel .. "\n" .. upgrade.About
+			line.buy.Text = if level >= upgrade.MaxLevel then "MAX" else upgrade.Cost .. (if upgrade.Cost == 1 then " Gem" else " Gems")
+			line.buy.BackgroundColor3 = if level < upgrade.MaxLevel and haveGems >= upgrade.Cost then Color3.fromRGB(40, 160, 210) else Config.Theme.Grey
+		end
+
 		local have = player:GetAttribute("Tokens") or 0
 		tokens.Text = "Perk tokens: " .. have
 		for key, line in perkRows do
@@ -474,7 +601,7 @@ return function(ui)
 
 	-- ---------- updates ----------
 	player.AttributeChanged:Connect(function(name)
-		if name == "Discovered" or name == "LuckSeconds" or name == "Mutations" or name == "Rebirths" then
+		if name == "Discovered" or name == "LuckSeconds" or name == "Mutations" or name == "Rebirths" or name == "LuckBonus" then
 			refreshIndex()
 		elseif name == "GiftsClaimed" then
 			refreshGifts()
@@ -503,6 +630,10 @@ return function(ui)
 		if kind == "Announce" then
 			local mutated = mutation and Config.Mutations[mutation]
 			showBanner(text .. " hatched a " .. string.upper(Config.DuckName(tier, mutation or 0)) .. " Duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
+			ui.play("Announce")
+		elseif kind == "MegaCoin" then
+			local island = Config.Islands[amount]
+			showBanner("💰 A Giant Mega Coin landed on " .. island.Name .. "!", Config.Theme.Gold)
 			ui.play("Announce")
 		elseif kind == "Gift" then
 			ui.play("Gift")

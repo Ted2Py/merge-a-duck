@@ -48,7 +48,7 @@ return function(ui)
 			boards[index].set(
 				island.EggName .. "  ·  " .. ui.short(cost),
 				island.Promise .. "  ·  x" .. island.CoinMultiplier .. " coins" .. (if lucky then "  ·  2x luck" else ""),
-				Config.EggOdds(lucky, island.Odds, rebirths),
+				Config.EggOdds(lucky, island.Odds, rebirths, player:GetAttribute("LuckBonus")),
 				Config.MutationText(island.MutationBoost)
 			)
 
@@ -336,12 +336,130 @@ return function(ui)
 		show()
 	end
 
+	-- ---------- rare hatch showcase ----------
+	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
+	local showing = 0
+	-- Epic+ and mutations: the egg shakes among beams in front of the camera,
+	-- bursts into confetti and the duck spins up. A newer one replaces it.
+	local function showcase(plotDuck, tier, originIndex, mutation)
+		showing += 1
+		local token = showing
+		local settings = Config.Showcase
+		local mutated = Config.Mutations[mutation]
+		local color = if mutated then mutated.Color else Config.Tiers[tier].Color
+		local show = if plotDuck and plotDuck.Parent then reveal(plotDuck) else nil
+
+		local egg = localPart({ Size = Vector3.new(3, 3.8, 3), Color = Color3.fromRGB(250, 245, 230), Material = Enum.Material.SmoothPlastic })
+		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, egg)
+		make("PointLight", { Color = color, Range = 14, Brightness = 3 }, egg)
+		local beams = {}
+		for i = 1, settings.Beams do
+			beams[i] = localPart({ Size = Vector3.new(0.3, 4, 0.1), Color = color, Material = Enum.Material.Neon, Transparency = 0.45 })
+		end
+
+		local duck = DuckBuilder.create(tier)
+		for _, part in duck:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+			end
+		end
+		local _, size = duck:GetBoundingBox()
+		duck:ScaleTo(duck:GetScale() * Config.Ducks.Height * Config.Tiers[tier].Scale / size.Y)
+		local box, boxSize = duck:GetBoundingBox()
+		duck:PivotTo(duck:GetPivot() + Vector3.new(0, boxSize.Y / 2, 0) - box.Position)
+		DuckBuilder.decorate(duck, tier, 0, true, originIndex)
+		if mutation > 0 then
+			DuckBuilder.mutate(duck, mutation, tier, 0)
+		end
+		local home, middle = duck:GetPivot(), Vector3.new(0, boxSize.Y / 2, 0)
+
+		local burstAt = settings.Seconds * settings.Burst
+		local started, opened = os.clock(), false
+		while os.clock() - started < settings.Seconds and token == showing do
+			local t = os.clock() - started
+			local camera = workspace.CurrentCamera.CFrame
+			local at = camera * Vector3.new(0, 0, -settings.Distance)
+			local facing = CFrame.lookAt(at, Vector3.new(camera.X, at.Y, camera.Z))
+			local plane = CFrame.lookAt(at, camera.Position)
+			for i, beam in beams do
+				local angle = i / #beams * math.pi * 2 + t * 2.5
+				local reach = 2 + math.min(1, t / burstAt) * 2.5
+				beam.Size = Vector3.new(0.3, reach, 0.1)
+				beam.CFrame = plane * CFrame.new(0, 0, -2.5) * CFrame.Angles(0, 0, angle) * CFrame.new(0, reach / 2 + 1.2, 0)
+			end
+			if t < burstAt then
+				local alpha = t / burstAt
+				egg.CFrame = facing * CFrame.Angles(0, 0, math.sin(t * 55) * 0.35 * alpha)
+			else
+				if not opened then
+					opened = true
+					egg.Transparency = 1
+					ui.play("Unlock")
+					for _, confetti in { color, Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 230, 60), Color3.fromRGB(255, 110, 190) } do
+						burst(at, confetti, 25, 0.45)
+					end
+					duck.Parent = workspace
+				end
+				local alpha = math.min(1, (t - burstAt) / (settings.Seconds - burstAt))
+				local spin = (1 - (1 - alpha) ^ 3) * math.pi * 4
+				local lift = math.sin(math.min(1, alpha * 1.6) * math.pi / 2) * 0.8
+				duck:PivotTo(CFrame.new(at + Vector3.new(0, lift - 0.8, 0)) * facing.Rotation * CFrame.Angles(0, spin, 0) * CFrame.new(-middle) * home)
+			end
+			RunService.RenderStepped:Wait()
+		end
+		egg:Destroy()
+		duck:Destroy()
+		for _, beam in beams do
+			beam:Destroy()
+		end
+		if show then
+			show()
+		end
+	end
+
+	-- ---------- giant mega coin: spins, and vanishes once you burst it ----------
+	do
+		local resting = {} -- [part] = its CFrame before spinning
+		RunService.RenderStepped:Connect(function()
+			local coin = world:FindFirstChild("MegaCoin")
+			if not coin then
+				table.clear(resting)
+				return
+			end
+			local turn = CFrame.Angles(0, os.clock() * Config.MegaCoin.SpinSpeed, 0)
+			for _, part in coin:GetChildren() do
+				if part:IsA("BasePart") then
+					resting[part] = resting[part] or part.CFrame
+					part.CFrame = CFrame.new(resting[part].Position) * turn * resting[part].Rotation
+				end
+			end
+		end)
+	end
+
 	ui.feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, extra, originIndex, mutation)
 		local mutated = mutation and Config.Mutations[mutation]
 		if kind == "Hatch" then
 			local island = originIndex and Config.Islands[originIndex]
 			wobblePedestal(if island then islands[island.Key].IslandEgg else hubEgg)
-			hatch(extra, if mutated then mutated.Color else Config.Tiers[tier].Color)
+			if Config.IsShowcase(tier, mutation) then
+				showcase(extra, tier, originIndex, mutation or 0)
+			else
+				hatch(extra, if mutated then mutated.Color else Config.Tiers[tier].Color)
+			end
+		elseif kind == "MegaBurst" then
+			ui.play("Sell")
+			ui.float("MEGA COIN! +" .. amount .. " orbs", Color3.fromRGB(255, 220, 60))
+			local coin = world:FindFirstChild("MegaCoin")
+			if coin and coin.PrimaryPart then
+				burst(coin.PrimaryPart.Position, Color3.fromRGB(255, 205, 40), 60, 1.2)
+				for _, item in coin:GetDescendants() do
+					if item:IsA("BasePart") then
+						item.LocalTransparencyModifier = 1
+					elseif item:IsA("PointLight") then
+						item.Enabled = false
+					end
+				end
+			end
 		elseif kind == "Announce" then
 			-- extra = plot index of the player who hatched it
 			local floor = world.Plots["Plot" .. extra]:FindFirstChild("Floor")

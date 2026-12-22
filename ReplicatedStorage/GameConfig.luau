@@ -111,7 +111,7 @@ GameConfig.GoldenEvent = {
 	OrbMultiplier = 3,
 }
 GameConfig.Announce = {
-	MinTier = 5, -- Legendary and up are announced to the whole server
+	MinTier = 4, -- Epic and up, and every mutation, are announced to the whole server
 	Seconds = 3.5,
 	Confetti = 40,
 }
@@ -152,6 +152,9 @@ GameConfig.Skins = {
 		ParticleRate = 3, Rise = 3 },
 	Galaxy = { Order = 4, Name = "Galaxy", Price = 50000, Color = Color3.fromRGB(215, 90, 255),
 		ParticleRate = 2, Stars = 3, OrbitSpeed = 2.2 },
+	-- not for sale: the last Index milestone gives it
+	Crowned = { Order = 5, Name = "Crowned Gold", Price = 0, Milestone = 24, Color = Color3.fromRGB(255, 225, 90),
+		Reflectance = 0.4, ParticleRate = 3 },
 }
 GameConfig.SkinCooldown = 0.5
 
@@ -370,6 +373,7 @@ GameConfig.Sounds = {
 	Unlock = { Id = 1169806635, Volume = 0.9, Speed = 1.1 },
 	Announce = { Id = 90531793028786, Volume = 0.8, Speed = 0.85 },
 	Gift = { Id = 90531793028786, Volume = 0.7, Speed = 1.6 },
+	Quack = { Id = 4612375802, Volume = 0.45, Speed = 0.65 },
 }
 
 function GameConfig.EggCost(eggsBought)
@@ -379,7 +383,8 @@ end
 -- Egg odds in percent for each tier. Luck (rebirths, and the 2x boost) raises
 -- the tiers from LuckBoost.MinTier up, or everything above the egg's lowest tier
 -- if that is higher; the rest shrink so the total stays 100.
-function GameConfig.EggOdds(lucky, weights, rebirths)
+-- bonus: the player's permanent luck (GameConfig.LuckBonus), 1 = none
+function GameConfig.EggOdds(lucky, weights, rebirths, bonus)
 	if not weights then
 		weights = {}
 		for index, tier in GameConfig.Tiers do
@@ -399,7 +404,7 @@ function GameConfig.EggOdds(lucky, weights, rebirths)
 	for index = first, #weights do
 		high += weights[index]
 	end
-	local factor = (if lucky then boost.Multiplier else 1) * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth)
+	local factor = (if lucky then boost.Multiplier else 1) * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth) * (bonus or 1)
 	factor = math.min(factor, total / high)
 	local odds = {}
 	for index, weight in weights do
@@ -418,6 +423,7 @@ end
 -- + 100 x its mutation (0 = none)
 function GameConfig.MaxDucks(data)
 	return GameConfig.BaseSlots(data.rebirths) + (data.perks.Slot or 0) * GameConfig.Perks.Slot.PerLevel
+		+ GameConfig.MilestoneTotal(data, "Slots")
 end
 function GameConfig.BaseSlots(rebirths)
 	return math.min(GameConfig.Ducks.MaxPerPlot, GameConfig.Ducks.StartSlots + rebirths * GameConfig.Ducks.SlotsPerRebirth)
@@ -546,12 +552,121 @@ GameConfig.Theme = {
 	Grey = Color3.fromRGB(84, 94, 122),
 }
 
--- uploaded menu art (icons_pass9 PNGs): paste "rbxassetid://123" to replace a
--- drawn icon; leave "" to keep the drawn one
-GameConfig.MenuImages = { Shop = "", Index = "", Gifts = "", Quests = "", Daily = "", Codes = "" }
+-- ============ HUD ART ============
+-- Paste the uploaded PNG ids here ("rbxassetid://123"). An empty string keeps
+-- the drawn icon. The island eggs use Egg unless they get their own image.
+GameConfig.HudImages = {
+	Shop = "", Index = "", Gifts = "", Quests = "", Daily = "", Codes = "",
+	Coin = "", Bag = "", Egg = "", Merge = "", Trophy = "",
+	EggVolcano = "", EggGalaxy = "", EggCloud = "",
+}
 
 -- where the middle of the BUY / MERGE / REBIRTH column sits (share of screen
 -- height); lower in portrait so the message banners fit above it
 GameConfig.ActionsCentre = { Landscape = 0.42, Portrait = 0.49 }
+
+-- ============ INDEX MILESTONES ============
+-- A "discovery" is one rarity + island + mutation combination ever owned.
+-- Rewards are permanent and add up.
+GameConfig.Milestones = {
+	{ Count = 4, Luck = 0.10, Text = "+10% hatch luck" },
+	{ Count = 8, Slots = 1, Text = "+1 duck slot" },
+	{ Count = 12, Coins = 0.25, Text = "+25% coin value" },
+	{ Count = 18, Slots = 1, Luck = 0.20, Text = "+1 slot, +20% luck" },
+	{ Count = 24, LuckTimes = 2, Skin = "Crowned", Text = "Crowned skin + 2x luck" },
+}
+
+-- ============ REBIRTH GEMS ============
+-- Each rebirth gives Base + floor(rebirths / Every) Gems.
+GameConfig.Gems = { Base = 1, Every = 2 }
+GameConfig.GemUpgrades = {
+	Luck = { Order = 1, Name = "Egg Luck", About = "+10% luck", MaxLevel = 5, Cost = 1, PerLevel = 0.10 },
+	Hatch = { Order = 2, Name = "Hatch Speed", About = "-10% egg wait", MaxLevel = 5, Cost = 1, PerLevel = 0.10 },
+	-- slower than the Auto-Collect pass at every level, so the pass stays better
+	Collect = { Order = 3, Name = "Auto-Collect", About = "plot orbs", MaxLevel = 3, Cost = 2,
+		Levels = { { Interval = 3, Orbs = 2 }, { Interval = 2, Orbs = 3 }, { Interval = 1.2, Orbs = 4 } } },
+	Value = { Order = 4, Name = "Orb Value", About = "+20% coins", MaxLevel = 5, Cost = 1, PerLevel = 0.20 },
+}
+
+-- ============ QUACK FRENZY ============
+GameConfig.Frenzy = {
+	PerPress = 4, -- percent of the meter
+	PressGap = 0.12, -- faster presses are ignored
+	Seconds = 15,
+	DropSpeed = 2, -- ducks drop coins this many times as fast
+	BounceSpeed = 2.2,
+	BounceHeight = 2.5,
+	PopEvery = 0.45, -- seconds between "Quack!" pop-ups
+	ButtonSize = Vector2.new(120, 46),
+	Landscape = 0.9, -- bottom edge of the button, share of screen height
+	Portrait = 0.8,
+}
+
+-- ============ GIANT MEGA COIN ============
+GameConfig.MegaCoin = {
+	Every = 150, -- seconds
+	Lifetime = 100, -- disappears after this
+	Size = 8, -- studs across
+	Distance = 16, -- from the island centre, away from the bridge
+	Radius = 7, -- walk this close to burst it
+	Orbs = 15,
+	ValueTimes = 2, -- each orb is worth the island's CrystalValue times this
+	Scatter = 8,
+	OrbLifetime = 30,
+	SpinSpeed = 2.5,
+}
+
+-- ============ RARE HATCH SHOWCASE ============
+GameConfig.Showcase = {
+	MinTier = 4, -- Epic and up, or any mutation
+	Seconds = 1.4,
+	Burst = 0.55, -- share of the time the egg shakes before bursting
+	Distance = 14, -- studs in front of the camera
+	Beams = 8,
+}
+
+function GameConfig.IsShowcase(tier, mutation)
+	return tier >= GameConfig.Showcase.MinTier or (mutation or 0) > 0
+end
+
+function GameConfig.MilestoneTotal(data, field)
+	local count, total = #(data.dex or {}), 0
+	for _, step in GameConfig.Milestones do
+		if count >= step.Count then
+			total += step[field] or 0
+		end
+	end
+	return total
+end
+
+function GameConfig.UpgradeLevel(data, key)
+	return data.upgrades and data.upgrades[key] or 0
+end
+
+local function upgraded(data, key)
+	return GameConfig.UpgradeLevel(data, key) * GameConfig.GemUpgrades[key].PerLevel
+end
+
+function GameConfig.LuckBonus(data)
+	local bonus = 1 + GameConfig.MilestoneTotal(data, "Luck") + upgraded(data, "Luck")
+	for _, step in GameConfig.Milestones do
+		if step.LuckTimes and #(data.dex or {}) >= step.Count then
+			bonus *= step.LuckTimes
+		end
+	end
+	return bonus
+end
+
+function GameConfig.CoinBonus(data)
+	return (1 + GameConfig.MilestoneTotal(data, "Coins")) * (1 + upgraded(data, "Value"))
+end
+
+function GameConfig.HatchWait(data)
+	return 1 - upgraded(data, "Hatch")
+end
+
+function GameConfig.GemReward(rebirths)
+	return GameConfig.Gems.Base + rebirths // GameConfig.Gems.Every
+end
 
 return GameConfig

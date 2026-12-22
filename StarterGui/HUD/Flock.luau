@@ -114,6 +114,14 @@ return function(ui)
 			end
 		end
 
+		-- the whole plot bounces while its owner's Quack Frenzy runs
+		local frenzied = false
+		for _, someone in Players:GetPlayers() do
+			if "Plot" .. tostring(someone:GetAttribute("PlotIndex")) == plot.Name then
+				frenzied = (someone:GetAttribute("FrenzyEndsAt") or 0) > workspace:GetServerTimeNow()
+			end
+		end
+
 		local flockmates = {}
 		for _, model in folder:GetChildren() do
 			local foot = model:GetAttribute("Foot")
@@ -188,6 +196,9 @@ return function(ui)
 			if moving then
 				roll = math.sin(clock * look.WaddleSpeed + phase) * math.rad(look.WaddleDegrees)
 				lift = math.abs(math.cos(clock * look.WaddleSpeed + phase)) * Config.Bob.Height
+			end
+			if frenzied then
+				lift = math.abs(math.sin(clock * Config.Bob.Speed * Config.Frenzy.BounceSpeed + phase)) * Config.Bob.Height * Config.Frenzy.BounceHeight
 			end
 			if state.hop then
 				local t = (clock - state.hop) / look.HopTime
@@ -310,7 +321,7 @@ return function(ui)
 				local now = os.clock()
 				if now - lastQuack >= look.QuackGap and random:NextNumber() < look.QuackChance then
 					lastQuack, state.hop = now, now
-					local worth = math.floor(orb:GetAttribute("Value") * Config.RebirthMultiplier(player:GetAttribute("Rebirths") or 0) + 0.5)
+					local worth = math.floor(orb:GetAttribute("Value") * Config.RebirthMultiplier(player:GetAttribute("Rebirths") or 0) * (player:GetAttribute("CoinBonus") or 1) + 0.5)
 					if random:NextNumber() < 0.5 then
 						bubble(mesh, "Quack!", Color3.new(1, 1, 1))
 					else
@@ -333,6 +344,30 @@ return function(ui)
 	end
 	player:GetAttributeChangedSignal("PlotIndex"):Connect(watchPlot)
 	task.spawn(watchPlot)
+
+	-- ---------- quack frenzy: ducks take turns calling out ----------
+	local calls = { "Quack!", "♪ Quack ♫", "QUACK!!", "♫ ♪ ♫" }
+	task.spawn(function()
+		while true do
+			task.wait(Config.Frenzy.PopEvery)
+			if (player:GetAttribute("FrenzyEndsAt") or 0) <= workspace:GetServerTimeNow() then
+				continue
+			end
+			local plot = plots:FindFirstChild("Plot" .. tostring(player:GetAttribute("PlotIndex")))
+			local folder = plot and plot:FindFirstChild("Ducks")
+			local ducks = folder and folder:GetChildren() or {}
+			if #ducks == 0 then
+				continue
+			end
+			local model = ducks[random:NextInteger(1, #ducks)]
+			local state, mesh = states[model], model:FindFirstChildWhichIsA("MeshPart")
+			if state and mesh then
+				state.hop = os.clock()
+				bubble(mesh, calls[random:NextInteger(1, #calls)], Color3.fromHSV(random:NextNumber(), 0.55, 1))
+				ui.play("Quack")
+			end
+		end
+	end)
 
 	-- ---------- crystals ----------
 	world:WaitForChild("CrystalOrbs").ChildAdded:Connect(function(orb)
