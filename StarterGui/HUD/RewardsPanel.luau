@@ -80,21 +80,32 @@ return function(ui)
 		ui.pop(claim)
 		ui.actionRemote:FireServer("ClaimDaily")
 	end)
-	local dayGrid = ui.grid(dailyList, 1, 4, 104)
+	local total = #Config.Daily.Rewards
+	local dayGrid = ui.grid(dailyList, 1, 3, 112)
 	local days = {}
 	for day, reward in Config.Daily.Rewards do
-		local frame = ui.card(dayGrid, day)
-		ui.label(frame, UDim2.fromOffset(2, 4), UDim2.new(1, -4, 0, 18), 16).Text = "DAY " .. day
-		local icon = Icons.holder(frame, UDim2.new(0.5, 0, 0, 44), UDim2.fromOffset(34, 34))
-		Icons.draw(if reward.Coins then "Coins" elseif reward.LuckSeconds then "Clover" else "Duck", icon)
-		local what = ui.label(frame, UDim2.fromOffset(3, 66), UDim2.new(1, -6, 0, 34), 15)
+		local finale = day == total
+		local frame, icon, what, tick
+		if finale then
+			-- the last day gets the whole width and a gold banner
+			frame = ui.card(dailyList, 2, 126)
+			local heading = ui.label(frame, UDim2.fromOffset(8, 5), UDim2.new(1, -16, 0, 22), 20)
+			heading.Text = "DAY " .. day .. "  ·  GRAND FINALE"
+			heading.TextColor3 = Config.Theme.Gold
+			icon = Icons.holder(frame, UDim2.new(0, 40, 0, 76), UDim2.fromOffset(52, 52))
+			what = ui.label(frame, UDim2.fromOffset(76, 30), UDim2.new(1, -86, 1, -36), 16, LEFT)
+			tick = ui.tickBadge(frame, UDim2.new(1, -20, 0, 18), 28)
+		else
+			frame = ui.card(dayGrid, day)
+			ui.label(frame, UDim2.fromOffset(2, 4), UDim2.new(1, -4, 0, 18), 16).Text = "DAY " .. day
+			icon = Icons.holder(frame, UDim2.new(0.5, 0, 0, 43), UDim2.fromOffset(34, 34))
+			what = ui.label(frame, UDim2.fromOffset(3, 64), UDim2.new(1, -6, 0, 44), 14)
+			tick = ui.tickBadge(frame, UDim2.new(1, -13, 0, 13), 22)
+		end
+		Icons.draw(Config.RewardIcon(reward), icon)
 		what.TextWrapped = true
-		what.Text = if reward.Coins then reward.Coins .. " coins" elseif reward.LuckSeconds then "2x luck " .. reward.LuckSeconds // 60 .. " min" else Config.Tiers[reward.Tier].Name .. " duck"
-		local tick = ui.label(frame, UDim2.new(0.5, -18, 0, 26), UDim2.fromOffset(36, 36), 34)
-		tick.Text = "✔"
-		tick.ZIndex = 3
-		tick.TextColor3 = Color3.fromRGB(150, 255, 170)
-		days[day] = { frame = frame, icon = icon, what = what, tick = tick }
+		what.Text = Config.RewardText(reward, if finale then "  +  " else nil)
+		days[day] = { frame = frame, icon = icon, what = what, tick = tick, finale = finale }
 	end
 
 	-- which day is next, and can it be claimed now?
@@ -121,9 +132,9 @@ return function(ui)
 			local done = day <= claimed
 			local current = ready and day == nextDay
 			tile.tick.Visible = done
-			tile.what.TextTransparency = if done then 0.45 else 0
+
 			tile.frame.BackgroundColor3 = if current then Config.Theme.Emerald:Lerp(Config.Theme.Card, 0.35) elseif done then Config.Popup.Claimed else CARD
-			ui.edge(tile.frame, if current then Config.Popup.Glow else Config.Popup.Slate, if current then 3.5 else 2.5)
+			ui.edge(tile.frame, if current then Config.Popup.Glow elseif tile.finale then Config.Theme.Gold else Config.Popup.Slate, if current or tile.finale then 3.5 else 2.5)
 		end
 	end
 

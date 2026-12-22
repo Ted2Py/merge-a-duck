@@ -490,15 +490,15 @@ return function(ui)
 	end
 
 	-- ---------- merge vortex and shockwave ----------
-	local function vortex(slots)
+	local function vortex(slots) -- slots: the duck models being used up
 		local plot = world.Plots:FindFirstChild("Plot" .. (player:GetAttribute("PlotIndex") or 0))
 		local ducks = plot and plot:FindFirstChild("Ducks")
 		if not ducks then
 			return
 		end
 		local ghosts, centre = {}, Vector3.zero
-		for _, model in ducks:GetChildren() do
-			if table.find(slots, model:GetAttribute("Slot")) then
+		for _, model in slots do
+			if model.Parent then
 				local ghost = model:Clone()
 				ghost.Name = "MergeGhost"
 				ghost.Parent = workspace
@@ -512,6 +512,7 @@ return function(ui)
 			return
 		end
 		local settings = Config.MergeFX
+		ui.mergeAt = { position = centre / #ghosts, time = os.clock() } -- Flock puts the new duck here
 		centre = centre / #ghosts + Vector3.new(0, settings.Lift, 0)
 		local glow = localPart({ Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = Config.Tutorial.Gold, Position = centre, Size = Vector3.one })
 		local started = os.clock()
@@ -533,11 +534,14 @@ return function(ui)
 			ghost.model:Destroy()
 		end
 	end
-	local function shockwave(model, color)
+	local function shockwave(model, color, at)
 		if not model or not model.Parent then
 			return
 		end
 		local box, size = model:GetBoundingBox()
+		if at then
+			box = CFrame.new(at.X, box.Position.Y, at.Z)
+		end
 		local ring = localPart({ Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Color = color, Transparency = 0.25, Size = Vector3.new(0.25, 1, 1), CFrame = CFrame.new(box.Position - Vector3.new(0, size.Y / 2 - 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90)) })
 		local wide = Config.MergeFX.RingSize
 		TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = Vector3.new(0.25, wide, wide), Transparency = 1 }):Play()
@@ -550,7 +554,7 @@ return function(ui)
 		if kind == "Vortex" then
 			vortex(tier)
 		elseif kind == "Merge" then
-			shockwave(extra, Config.Tiers[tier].Color)
+			shockwave(extra, Config.Tiers[tier].Color, ui.mergeAt and ui.mergeAt.position)
 		elseif kind == "Fused" then
 			shockwave(extra, mutated.Color)
 		elseif kind == "Hatch" then

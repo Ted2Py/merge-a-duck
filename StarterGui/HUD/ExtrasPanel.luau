@@ -362,18 +362,20 @@ return function(ui)
 	-- ---------- gifts ----------
 	local giftsWindow, giftsList = window("GiftsWindow", "PLAYTIME GIFTS")
 	toggle(giftsButton, giftsWindow)
-	local giftGrid = ui.grid(giftsList, 1, 2, 156)
+	local giftGrid = ui.grid(giftsList, 1, 2, 172)
 	local tiles = {}
 	for index, gift in Config.Gifts do
 		local card = ui.card(giftGrid, index)
 		local icon = Icons.holder(card, UDim2.new(0.5, 0, 0, 30), UDim2.fromOffset(44, 44))
-		Icons.draw(if gift.Coins then "Coins" elseif gift.LuckSeconds then "Clover" else "Duck", icon)
-		ui.label(card, UDim2.fromOffset(4, 54), UDim2.new(1, -8, 0, 22), 20).Text = if gift.Coins then gift.Coins .. " coins" elseif gift.LuckSeconds then "2x luck " .. gift.LuckSeconds // 60 .. " min" else Config.Tiers[gift.Tier].Name .. " duck"
-		local after = ui.label(card, UDim2.fromOffset(4, 76), UDim2.new(1, -8, 0, 16), 15)
+		Icons.draw(Config.RewardIcon(gift), icon)
+		local what = ui.label(card, UDim2.fromOffset(4, 53), UDim2.new(1, -8, 0, 38), 17)
+		what.TextWrapped = true
+		what.Text = Config.RewardText(gift)
+		local after = ui.label(card, UDim2.fromOffset(4, 92), UDim2.new(1, -8, 0, 16), 15)
 		after.Text = "after " .. gift.Minutes .. " min"
 		after.TextColor3 = Color3.fromRGB(255, 220, 110)
-		local fill = ui.bar(card, UDim2.new(0, 10, 0, 97), UDim2.new(1, -20, 0, 10))
-		local claim = ui.claimButton(card, UDim2.new(0, 8, 0, 114), UDim2.new(1, -16, 0, 36))
+		local fill = ui.bar(card, UDim2.new(0, 10, 0, 113), UDim2.new(1, -20, 0, 10))
+		local claim = ui.claimButton(card, UDim2.new(0, 8, 0, 128), UDim2.new(1, -16, 0, 36))
 		claim.Activated:Connect(function()
 			ui.pop(claim)
 			ui.actionRemote:FireServer("ClaimGift", index)

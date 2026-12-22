@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local Progression = {}
 
 local hooks -- { getSession, publish, feedback, broadcast, spawnDuck }
+local Rewards = require(script.Parent:WaitForChild("Rewards"))
 
 local function now()
 	return workspace:GetServerTimeNow()
@@ -73,8 +74,11 @@ function Progression.milestones(player, session)
 		if count >= step.Count then
 			if step.Skin and not table.find(data.skins, step.Skin) then
 				table.insert(data.skins, step.Skin)
-				data.skin = step.Skin
-				hooks.respawnDucks(session)
+				-- worn straight away unless the player already picked a look
+				if data.skin == "" then
+					data.skin = step.Skin
+					hooks.respawnDucks(session)
+				end
 			end
 			if session.dexSeen and session.dexSeen < step.Count then
 				hooks.feedback(player, "Milestone", step.Count, step.Text)
@@ -105,22 +109,11 @@ function Progression.claimGift(player, index)
 		return refuse("That gift isn't ready yet")
 	end
 	local data = session.data
-	if gift.Tier and #data.ducks >= Config.MaxDucks(data) then
+	if Rewards.needsRoom(gift) and #data.ducks >= Config.MaxDucks(data) then
 		return refuse("Make room on your plot first")
 	end
 	session.gifts[index] = true
-	local message
-	if gift.Coins then
-		data.coins += gift.Coins
-		message = "Gift: +" .. gift.Coins .. " coins"
-	elseif gift.LuckSeconds then
-		data.luckSeconds += gift.LuckSeconds
-		message = "Gift: 2x luck for " .. gift.LuckSeconds // 60 .. " minutes"
-	else
-		table.insert(data.ducks, gift.Tier)
-		hooks.spawnDuck(session, #data.ducks, gift.Tier)
-		message = "Gift: a free " .. Config.Tiers[gift.Tier].Name .. " duck"
-	end
+	local message = "Gift: " .. Rewards.grant(session, gift)
 	local claimed = {}
 	for claimedIndex in session.gifts do
 		table.insert(claimed, claimedIndex)
@@ -144,8 +137,9 @@ function Progression.useSkin(player, key)
 	local data = session.data
 	local message
 	if not table.find(data.skins, key) then
-		if skin.Milestone then
-			hooks.feedback(player, "Error", 0, "Discover " .. skin.Milestone .. " ducks in the Index", "Shop")
+		if skin.Unlock then
+			local how = if skin.Milestone then "Discover " .. skin.Milestone .. " ducks in the Index" else "Unlock: " .. skin.Unlock
+			hooks.feedback(player, "Error", 0, how, "Shop")
 			return
 		end
 		if data.coins < skin.Price then

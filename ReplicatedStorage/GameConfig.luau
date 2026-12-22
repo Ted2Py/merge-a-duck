@@ -150,13 +150,20 @@ GameConfig.MergeFX = {
 	RingSize = 16, -- shockwave diameter
 }
 -- 5 ducks of one rarity and finish make 1 of the next finish (Golden, Shiny, Rainbow)
-GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-14, 0, -20), PromptDistance = 12 }
+-- The two machines stand side by side in an alcove at the back of the hub, clear
+-- of every plot entrance. PromptOffset is where the button floats: up and in front.
+GameConfig.Alcove = { Center = Vector3.new(0, 0, -28), Size = Vector3.new(24, 0.12, 12),
+	Color = Color3.fromRGB(58, 66, 96), Trim = Color3.fromRGB(255, 196, 40) }
+GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-6.5, 0, -28), PromptDistance = 12,
+	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 9.6 }
 GameConfig.Boost = {
 	Gems = 3,
 	Seconds = 5 * 60,
 	Cooldown = 2,
-	Position = Vector3.new(14, 0, -20),
+	Position = Vector3.new(6.5, 0, -28),
 	PromptDistance = 12,
+	PromptOffset = Vector3.new(0, 3.5, 5),
+	SignHeight = 11.4,
 	Multiplier = 2,
 	Kinds = {
 		Luck = { Name = "2x LUCK", Color = Color3.fromRGB(80, 235, 140) },
@@ -248,12 +255,23 @@ GameConfig.Announce = {
 	Seconds = 3.5,
 	Confetti = 40,
 }
--- Free gifts for time played this visit. Each needs one of Coins, LuckSeconds or Tier.
+-- Free gifts for time played this visit (the timer restarts each visit).
+-- A reward is any mix of: Coins, Gems, LuckSeconds (2x luck), CoinSeconds
+-- (2x coins), Tier (a duck of that rarity, with Mutation for its finish),
+-- Egg (a free hatch of that island's egg) and Skin. GameConfig.RewardText
+-- writes the words for it. Daily rewards below use the same fields.
 GameConfig.Gifts = {
-	{ Minutes = 2, Coins = 100 },
+	{ Minutes = 2, Coins = 150 },
 	{ Minutes = 5, LuckSeconds = 3 * 60 },
-	{ Minutes = 10, Coins = 750 },
+	{ Minutes = 10, Coins = 1000 },
 	{ Minutes = 15, Tier = 3 },
+	{ Minutes = 20, CoinSeconds = 5 * 60 },
+	{ Minutes = 30, Gems = 1 },
+	{ Minutes = 40, Coins = 5000 },
+	{ Minutes = 50, LuckSeconds = 10 * 60 },
+	{ Minutes = 60, Egg = 1 }, -- number in GameConfig.Islands; free even if still locked
+	{ Minutes = 75, Gems = 2 },
+	{ Minutes = 90, Tier = 4, Gems = 3 },
 }
 
 -- ============ GAME FEEL ============
@@ -286,9 +304,16 @@ GameConfig.Skins = {
 	Galaxy = { Order = 4, Name = "Galaxy", Price = 50000, Color = Color3.fromRGB(215, 90, 255),
 		ParticleRate = 2, Stars = 3, OrbitSpeed = 2.2 },
 	-- not for sale: the last Index milestone gives it
-	Crowned = { Order = 5, Name = "Crowned Gold", Price = 0, Milestone = 24, Color = Color3.fromRGB(255, 225, 90),
+	Crowned = { Order = 5, Name = "Crowned Gold", Price = 0, Milestone = 24, Unlock = "Index 24", Color = Color3.fromRGB(255, 225, 90),
 		Reflectance = 0.4, ParticleRate = 3 },
+	-- hats and gear (shapes in DuckBuilder); none are for sale
+	Pirate = { Order = 6, Name = "Pirate", Price = 0, Milestone = 8, Unlock = "Index 8", Color = Color3.fromRGB(215, 45, 55), ParticleRate = 0 },
+	Ninja = { Order = 7, Name = "Ninja", Price = 0, Milestone = 12, Unlock = "Index 12", Color = Color3.fromRGB(70, 75, 100), ParticleRate = 0 },
+	Astronaut = { Order = 8, Name = "Astronaut", Price = 0, Milestone = 18, Unlock = "Index 18", Color = Color3.fromRGB(215, 230, 245), ParticleRate = 0 },
+	Wizard = { Order = 9, Name = "Wizard", Price = 0, Unlock = "Daily Day 7", Color = Color3.fromRGB(125, 70, 220), ParticleRate = 2 },
+	Crystal = { Order = 10, Name = "Crystal", Price = 0, Unlock = "Fuse once", Color = Color3.fromRGB(100, 235, 255), ParticleRate = 2 },
 }
+GameConfig.FusionSkin = "Crystal" -- given with a player's first fusion
 GameConfig.SkinCooldown = 0.5
 
 -- ============ REBIRTH PERKS ============
@@ -342,20 +367,59 @@ GameConfig.Quests = {
 
 -- ============ DAILY LOGIN STREAK ============
 -- One claim per day (days change at midnight UTC). Missing a day restarts at day 1.
--- Each reward needs one of Coins, LuckSeconds or Tier.
+-- The last day is the finale and gets its own big card.
 GameConfig.Daily = {
 	DayLength = 24 * 60 * 60,
 	PopupDelay = 3, -- seconds after joining, returning players only
 	Rewards = {
-		{ Coins = 200 },
-		{ LuckSeconds = 5 * 60 },
-		{ Coins = 500 },
-		{ LuckSeconds = 10 * 60 },
-		{ Coins = 1500 },
-		{ LuckSeconds = 15 * 60 },
-		{ Tier = 4 }, -- a free Epic duck
+		{ Coins = 750 },
+		{ Coins = 1000, LuckSeconds = 10 * 60 },
+		{ Tier = 3, Coins = 1500 },
+		{ Gems = 2, CoinSeconds = 10 * 60 },
+		{ Coins = 5000, LuckSeconds = 15 * 60 },
+		{ Tier = 4, Gems = 2 },
+		{ Tier = 5, Mutation = 3, Gems = 5, LuckSeconds = 15 * 60, CoinSeconds = 15 * 60, Skin = "Wizard" },
 	},
 }
+
+-- the words for a reward, one part per line unless `joiner` is given
+function GameConfig.RewardText(reward, joiner)
+	local parts = {}
+	if reward.Tier then
+		local mutation = GameConfig.Mutations[reward.Mutation or 0]
+		table.insert(parts, (if mutation then mutation.Name .. " " else "") .. GameConfig.Tiers[reward.Tier].Name .. " duck")
+	end
+	if reward.Egg then
+		table.insert(parts, "Free " .. GameConfig.Islands[reward.Egg].EggName)
+	end
+	if reward.Gems then
+		table.insert(parts, reward.Gems .. (if reward.Gems == 1 then " Gem" else " Gems"))
+	end
+	if reward.Coins then
+		local amount = tostring(reward.Coins):reverse():gsub("%d%d%d", "%0,"):reverse():gsub("^,", "")
+		table.insert(parts, amount .. " coins")
+	end
+	if reward.LuckSeconds and reward.LuckSeconds == reward.CoinSeconds then
+		table.insert(parts, reward.LuckSeconds // 60 .. "m 2x luck+coins")
+	else
+		if reward.LuckSeconds then
+			table.insert(parts, reward.LuckSeconds // 60 .. "m 2x luck")
+		end
+		if reward.CoinSeconds then
+			table.insert(parts, reward.CoinSeconds // 60 .. "m 2x coins")
+		end
+	end
+	if reward.Skin then
+		table.insert(parts, GameConfig.Skins[reward.Skin].Name .. " skin")
+	end
+	return table.concat(parts, joiner or "\n")
+end
+
+-- the HUD icon that stands for a reward (its most exciting part)
+function GameConfig.RewardIcon(reward)
+	return if reward.Egg then "Egg" elseif reward.Tier then "Duck" elseif reward.Gems then "Sparkle"
+		elseif reward.Coins then "Coins" elseif reward.LuckSeconds then "Clover" else "Coins"
+end
 
 -- ============ HUD LAYOUT AND PANEL MOTION ============
 GameConfig.Menu = {
@@ -369,10 +433,15 @@ GameConfig.PanelMotion = { Open = 0.22, Close = 0.12, Scale = 0.85, Slide = 0.05
 GameConfig.ActionsHeight = { Landscape = 0.5, Portrait = 0.42 } -- Buy Egg / Merge / Rebirth column
 
 -- ============ MAP EDGES ============
-GameConfig.Bounds = {
-	WallTop = 80, -- invisible edge walls reach this height, too high to jump from any prop
-	FallY = -5, -- anyone who still drops below this is put back at spawn
-}
+-- there are no edge walls: anyone who drops below FallY is put back at spawn
+GameConfig.Bounds = { FallY = -5 }
+
+-- ============ HATCH STRIP ============
+-- Egg Odds, Auto and the x1/x2/x3 pills beside the BUY EGG column (pixels)
+GameConfig.ActionStrip = { Width = 60, Row = 34, Pill = 26, Gap = 3 }
+GameConfig.MultiPickCooldown = 0.2
+-- island pills in the Egg Odds card: 0 = Meadow, others number GameConfig.Islands
+GameConfig.OddsTabs = { 0, 1, 4, 2, 5, 3 }
 
 -- ============ PLOT NAMEPLATES ============
 GameConfig.Nameplate = {
@@ -382,8 +451,10 @@ GameConfig.Nameplate = {
 	MaxDistance = 90, -- farther nameplates are hidden
 	Owned = Color3.fromRGB(255, 255, 255),
 	Own = Color3.fromRGB(120, 255, 140), -- your own plot, on your screen
-	Empty = Color3.fromRGB(175, 182, 205),
-	Plaque = Color3.fromRGB(30, 41, 59), -- backing of the sign and nameplate
+	Empty = Color3.fromRGB(255, 255, 255),
+	Plaque = Color3.fromRGB(15, 23, 42), -- backing of the sign and nameplate
+	PlaqueTransparency = 0.2,
+	BillboardTrim = 2.5, -- edge of the floating pill, pixels
 	Trim = Color3.fromRGB(250, 195, 50), -- gold edge (Own colour on your plot)
 	TextEdge = 2, -- black outline on the wooden sign's text, pixels
 	BillboardEdge = 0.07, -- same on the floating name, share of the text size
@@ -770,9 +841,9 @@ GameConfig.ActionsCentre = { Landscape = 0.42, Portrait = 0.505 }
 -- Rewards are permanent and add up.
 GameConfig.Milestones = {
 	{ Count = 4, Luck = 0.10, Text = "+10% hatch luck" },
-	{ Count = 8, Slots = 1, Text = "+1 duck slot" },
-	{ Count = 12, Coins = 0.25, Text = "+25% coin value" },
-	{ Count = 18, Slots = 1, Luck = 0.20, Text = "+1 slot, +20% luck" },
+	{ Count = 8, Slots = 1, Skin = "Pirate", Text = "+1 duck slot + Pirate skin" },
+	{ Count = 12, Coins = 0.25, Skin = "Ninja", Text = "+25% coins + Ninja skin" },
+	{ Count = 18, Slots = 1, Luck = 0.20, Skin = "Astronaut", Text = "+slot, +luck + Astronaut skin" },
 	{ Count = 24, LuckTimes = 2, Skin = "Crowned", Text = "Crowned skin + 2x luck" },
 }
 

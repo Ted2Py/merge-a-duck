@@ -590,17 +590,46 @@ do
 	gui.TopBar:GetPropertyChangedSignal("AbsolutePosition"):Connect(replace)
 	task.defer(placeTravel)
 
-	-- both sit beside the BUY EGG column, level with Merge and Rebirth
-	local function sideButton(name, y)
-		local button = panel("TextButton", name, Color3.fromRGB(60, 65, 100), UDim2.fromScale(0.42, 0.31), UDim2.fromScale(-0.05, y), actions)
-		button.AnchorPoint = Vector2.new(1, 0)
-		button.Visible = false
-		style(button, 18)
+	-- a slim strip beside the BUY EGG column: Egg Odds, Auto and the hatch pills
+	local S = Config.ActionStrip
+	local GOLD = Config.Theme.Gold
+	local strip = make("Frame", { Name = "Strip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.fromOffset(S.Width, S.Row * 2 + S.Pill * Config.MaxHatch(math.huge) + S.Gap * (3 + Config.MaxHatch(math.huge))), BackgroundColor3 = Config.Theme.Window, BorderSizePixel = 0 }, actions)
+	strip:SetAttribute("Plain", true)
+	make("UICorner", { CornerRadius = UDim.new(0, 12) }, strip)
+	make("UIStroke", { Name = "Border", Thickness = 2, Color = GOLD }, strip)
+	local nextY = S.Gap
+	local function stripButton(name, height)
+		local button = panel("TextButton", name, Config.Theme.Card, UDim2.fromOffset(S.Width - S.Gap * 2, height), UDim2.fromOffset(S.Gap, nextY), strip)
+		nextY += height + S.Gap
+		button:FindFirstChildOfClass("UIPadding"):Destroy()
+		button:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 9)
+		style(button, 16)
 		return button
 	end
-	local autoButton = sideButton("AutoHatch", 0.345)
-	local multiButton = sideButton("MultiHatch", 0.69)
+	local oddsButton = stripButton("Odds", S.Row)
+	oddsButton.Text = "EGG\nODDS"
+	oddsButton.Activated:Connect(function()
+		pop(oddsButton)
+		play("Collect")
+		ui.openOdds()
+	end)
+	local autoButton = stripButton("AutoHatch", S.Row)
+	local hatchPills = {}
+	for count = 1, Config.MaxHatch(math.huge) do
+		local pill = stripButton("Hatch" .. count, S.Pill)
+		pill.Text = "x" .. count
+		hatchPills[count] = pill
+	end
 	local auto = false
+	-- rebirths needed before the pill for `count` unlocks
+	local function neededFor(count)
+		for _, step in unlocks.MultiHatch do
+			if step.Count >= count then
+				return step.Rebirths
+			end
+		end
+		return 0
+	end
 	local function refreshUnlocks()
 		local rebirths = player:GetAttribute("Rebirths") or 0
 		travel.Visible = rebirths >= unlocks.FastTravel
@@ -612,23 +641,43 @@ do
 			row.Text = if locked then "🔒 " .. name else name
 			row.BackgroundColor3 = if locked then Config.Theme.Grey elseif island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)
 		end
-		autoButton.Visible = rebirths >= unlocks.AutoHatch
-		autoButton.Text = if auto then "AUTO\nON" else "AUTO\nOFF"
-		autoButton.BackgroundColor3 = if auto then Color3.fromRGB(70, 200, 90) else Color3.fromRGB(60, 65, 100)
-		multiButton.Visible = Config.MaxHatch(rebirths) > 1
-		multiButton.Text = "HATCH\nx" .. (player:GetAttribute("Multi") or 1)
+		local autoLocked = rebirths < unlocks.AutoHatch
+		autoButton.Text = if autoLocked then "🔒\nAUTO" elseif auto then "AUTO\nON" else "AUTO\nOFF"
+		autoButton.TextTransparency = if autoLocked then 0.45 else 0
+		autoButton.BackgroundColor3 = if auto then Color3.fromRGB(34, 160, 90) else Config.Theme.Card
+		local most = Config.MaxHatch(rebirths)
+		local chosen = math.min(player:GetAttribute("Multi") or 1, most)
+		for count, pill in hatchPills do
+			local on = count == chosen
+			pill.BackgroundColor3 = if on then GOLD else Config.Theme.Card
+			pill.TextTransparency = if count > most then 0.6 else 0
+		end
 	end
 	player.AttributeChanged:Connect(refreshUnlocks)
 	refreshUnlocks()
 
-	multiButton.Activated:Connect(function()
-		pop(multiButton)
-		play("Collect")
-		actionRemote:FireServer("Multi")
-	end)
+	local function locked(button, what, rebirths)
+		play("Error")
+		shake(button)
+		showToast(what .. " needs " .. rebirths .. (if rebirths == 1 then " Rebirth" else " Rebirths"), Color3.fromRGB(255, 130, 130))
+	end
+	for count, pill in hatchPills do
+		pill.Activated:Connect(function()
+			pop(pill)
+			if count > Config.MaxHatch(player:GetAttribute("Rebirths") or 0) then
+				return locked(pill, "Hatch x" .. count, neededFor(count))
+			end
+			play("Collect")
+			float("Hatch x" .. count, GOLD)
+			actionRemote:FireServer("Multi", count)
+		end)
+	end
 	autoButton.Activated:Connect(function()
-		auto = not auto
 		pop(autoButton)
+		if (player:GetAttribute("Rebirths") or 0) < unlocks.AutoHatch then
+			return locked(autoButton, "Auto-Hatch", unlocks.AutoHatch)
+		end
+		auto = not auto
 		play("Collect")
 		refreshUnlocks()
 		showToast(if auto then "Auto-Hatch on" else "Auto-Hatch off", Color3.fromRGB(150, 255, 160))

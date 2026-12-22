@@ -7,7 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.GameConfig)
 
 local Hub = {}
-local hooks -- { getSession, publish, feedback, broadcast, spawnDuck, respawnDucks, burstOrbs, announce, maxSlots }
+local hooks -- { getSession, publish, feedback, broadcast, spawnDuck, retireDucks, fillDucks, burstOrbs, announce, maxSlots }
 local random = Random.new()
 
 local function now()
@@ -35,32 +35,66 @@ local function drum(parent, foot, diameter, height, color, material, name)
 	})
 end
 
-local function sign(anchor, text, color, height)
+-- an unseen, unturned point to hang things from, so they sit dead centre
+local function point(model, name, position)
+	return part(model, { Name = name, Size = Vector3.one * 0.2, Position = position, Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+end
+
+-- the name floating right above a machine, on the same dark pill as the plots
+local function sign(model, at, text, color, height)
+	local look = Config.Nameplate
 	local board = Instance.new("BillboardGui")
 	board.Name = "Label"
 	board.Size = UDim2.fromScale(11, 2.6)
-	board.StudsOffsetWorldSpace = Vector3.new(0, height, 0)
 	board.MaxDistance = Config.WorldText.MaxDistance
+	board.LightInfluence = 0
 	local label = Instance.new("TextLabel")
-	label.BackgroundTransparency = 1
-	label.Size = UDim2.fromScale(1, 1)
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromScale(0.96, 0.92)
+	label.BackgroundColor3 = look.Plaque
+	label.BackgroundTransparency = look.PlaqueTransparency
 	label.TextScaled = true
 	label.Font = Enum.Font.FredokaOne
 	label.TextColor3 = color
 	label.Text = text
+	label:SetAttribute("Styled", true) -- WorldFX leaves it alone
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.3, 0)
+	corner.Parent = label
+	local trim = Instance.new("UIStroke")
+	trim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	trim.Color = look.Trim
+	trim.Thickness = look.BillboardTrim
+	trim.Parent = label
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft, padding.PaddingRight = UDim.new(0.05, 0), UDim.new(0.05, 0)
+	padding.PaddingTop, padding.PaddingBottom = UDim.new(0.08, 0), UDim.new(0.08, 0)
+	padding.Parent = label
 	label.Parent = board
-	board.Parent = anchor
+	board.Parent = point(model, "SignPoint", at + Vector3.new(0, height, 0))
 end
 
-local function prompt(anchor, action, object, distance, triggered)
+local function prompt(model, at, offset, action, object, distance, triggered)
 	local made = Instance.new("ProximityPrompt")
 	made.Name = "HubPrompt"
 	made.ActionText, made.ObjectText = action, object
 	made.HoldDuration = 0
 	made.RequiresLineOfSight = false
 	made.MaxActivationDistance = distance
-	made.Parent = anchor
+	made.Parent = point(model, "PromptPoint", at + offset) -- outside the model
 	made.Triggered:Connect(triggered)
+end
+
+-- the paved pad the two machines stand on
+local function buildAlcove(folder)
+	local look = Config.Alcove
+	local model = Instance.new("Model")
+	model.Name = "Alcove"
+	part(model, { Name = "Trim", Size = look.Size + Vector3.new(0.8, -0.04, 0.8), Position = look.Center + Vector3.new(0, 0.02, 0), Color = look.Trim, CanCollide = false })
+	part(model, { Name = "Floor", Size = look.Size, Position = look.Center + Vector3.new(0, 0.06, 0), Color = look.Color, CanCollide = false })
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	model.Parent = folder
 end
 
 local function buildFusion(folder)
@@ -71,7 +105,7 @@ local function buildFusion(folder)
 	local dark, gold = Color3.fromRGB(38, 34, 62), Color3.fromRGB(255, 196, 40)
 	drum(model, at, 9, 0.8, dark)
 	drum(model, at + Vector3.new(0, 0.8, 0), 7, 0.4, gold, Enum.Material.Neon)
-	local core = drum(model, at + Vector3.new(0, 1.2, 0), 4.6, 2.4, dark, nil, "Core")
+	drum(model, at + Vector3.new(0, 1.2, 0), 4.6, 2.4, dark, nil, "Core")
 	drum(model, at + Vector3.new(0, 3.6, 0), 5.4, 0.35, gold, Enum.Material.Metal)
 	for i = 0, 3 do
 		local angle = math.rad(45 + i * 90)
@@ -83,8 +117,8 @@ local function buildFusion(folder)
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness = gold, 14, 2
 	light.Parent = orb
-	sign(core, "FUSION MACHINE\n" .. look.Required .. " ducks → 1 better one", Color3.fromRGB(255, 225, 90), 7.6)
-	prompt(core, "Fuse Ducks", "Fusion Machine", look.PromptDistance, function(player)
+	sign(model, at, "FUSION MACHINE\n" .. look.Required .. " ducks → 1 better one", Color3.fromRGB(255, 225, 90), look.SignHeight)
+	prompt(model, at, look.PromptOffset, "Fuse Ducks", "Fusion Machine", look.PromptDistance, function(player)
 		hooks.feedback(player, "OpenFusion", 0)
 	end)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
@@ -99,19 +133,17 @@ local function buildTotem(folder)
 	local wood, green = Color3.fromRGB(96, 62, 46), Color3.fromRGB(70, 245, 140)
 	drum(model, at, 7, 0.6, Color3.fromRGB(52, 58, 82))
 	local colors = { Color3.fromRGB(60, 190, 110), Color3.fromRGB(245, 176, 30), Color3.fromRGB(150, 90, 230) }
-	local first
 	for i, color in colors do
 		local size = 3.6 - i * 0.4
 		local block = part(model, { Name = "Block" .. i, Size = Vector3.new(size, 2, size), Position = at + Vector3.new(0, 0.6 + (i - 0.5) * 2, 0), Color = if i == 1 then wood else color, Material = Enum.Material.WoodPlanks })
 		part(model, { Name = "Band", Size = Vector3.new(size + 0.3, 0.25, size + 0.3), Position = block.Position + Vector3.new(0, 1, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false })
-		first = first or block
 	end
 	local gem = part(model, { Name = "Crystal", Size = Vector3.one * 1.8, CFrame = CFrame.new(at + Vector3.new(0, 8.4, 0)) * CFrame.Angles(math.rad(45), 0, math.rad(45)), Color = green, Material = Enum.Material.Neon, CanCollide = false })
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness = green, 16, 2.5
 	light.Parent = gem
-	sign(first, "SERVER BOOST TOTEM\n2x for everyone!", Color3.fromRGB(140, 255, 180), 9)
-	prompt(first, "Boost the Server", "Boost Totem", look.PromptDistance, function(player)
+	sign(model, at, "SERVER BOOST TOTEM\n2x for everyone!", Color3.fromRGB(140, 255, 180), look.SignHeight)
+	prompt(model, at, look.PromptOffset, "Boost the Server", "Boost Totem", look.PromptDistance, function(player)
 		hooks.feedback(player, "OpenTotem", 0)
 	end)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
@@ -267,12 +299,21 @@ local function fuse(player, code)
 			origin = from
 		end
 	end
+	local used = { table.unpack(matching, 1, Config.Fusion.Required) }
 	for i = Config.Fusion.Required, 1, -1 do
 		table.remove(data.ducks, matching[i])
 	end
 	local made = mutation + 1
 	table.insert(data.ducks, Config.MakeDuck(tier, origin, made))
-	local newest = hooks.respawnDucks(session)
+	for _, model in hooks.retireDucks(session, used) do
+		model:Destroy()
+	end
+	local newest = hooks.fillDucks(session)
+	local skin = Config.FusionSkin
+	if not table.find(data.skins, skin) then
+		table.insert(data.skins, skin)
+		hooks.feedback(player, "Skin", 0, Config.Skins[skin].Name .. " skin unlocked - equip it in the Shop!")
+	end
 	hooks.publish(player)
 	hooks.feedback(player, "Fused", 0, Config.DuckName(tier, made), tier, newest, nil, made)
 	hooks.announce(player, tier, session.plot, made)
@@ -414,6 +455,7 @@ function Hub.init(newHooks)
 	local folder = Instance.new("Folder")
 	folder.Name = "HubFeatures"
 	folder.Parent = workspace.World
+	buildAlcove(folder)
 	buildFusion(folder)
 	buildTotem(folder)
 

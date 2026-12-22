@@ -77,10 +77,10 @@ local function folderIn(parent, name)
 end
 
 -- a dark slate plaque with a gold edge behind a name
-local function dressPlaque(label, parent, edge)
+local function dressPlaque(label, parent, edge, round)
 	local look = Config.Nameplate
 	label.BackgroundColor3 = look.Plaque
-	label.BackgroundTransparency = 0
+	label.BackgroundTransparency = look.PlaqueTransparency
 	label.BorderSizePixel = 0
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
@@ -89,7 +89,7 @@ local function dressPlaque(label, parent, edge)
 	label.TextStrokeTransparency = 1
 	label:SetAttribute("Styled", true) -- WorldFX leaves it alone
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.18, 0)
+	corner.CornerRadius = UDim.new(round or 0.18, 0)
 	corner.Parent = parent
 	local trim = Instance.new("UIStroke")
 	trim.Name = "Trim"
@@ -139,12 +139,13 @@ local function setSign(index, ownerName, rebirths)
 		board.Size = UDim2.fromScale(look.Width, look.Height)
 		board.StudsOffsetWorldSpace = Vector3.new(0, look.Up, 0)
 		board.MaxDistance = look.MaxDistance
+		board.LightInfluence = 0 -- full brightness against sky and water
 		local label = Instance.new("TextLabel")
 		label.Name = "Label"
 		label.AnchorPoint = Vector2.new(0.5, 0.5)
 		label.Position = UDim2.fromScale(0.5, 0.5)
 		label.Size = UDim2.fromScale(0.94, 0.86)
-		dressPlaque(label, label, 2.5)
+		dressPlaque(label, label, look.BillboardTrim, 0.5)
 		outline(label, look.BillboardEdge, Enum.StrokeSizingMode.ScaledSize)
 		label.Parent = board
 		board.Parent = plot.Floor
@@ -204,7 +205,8 @@ local function buildDuck(session, duck, spot, floorTop, rotation, scale)
 	return model
 end
 
-local function spawnDuck(session, slot, duck)
+-- `how` marks the model for the client: "Merged" or "Redress" (see Flock)
+local function spawnDuck(session, slot, duck, how)
 	local tier, origin, mutation = Config.DuckTier(duck), Config.DuckOrigin(duck), Config.DuckMutation(duck)
 	local plot = plotModel(session.plot)
 	local floor = plot.Floor
@@ -212,6 +214,9 @@ local function spawnDuck(session, slot, duck)
 	local spot = floor.CFrame:PointToWorldSpace(Vector3.new(offset.X, floor.Size.Y / 2, offset.Y))
 	local model = buildDuck(session, duck, spot, floor.Position.Y + floor.Size.Y / 2, floor.CFrame.Rotation, 1)
 	model:SetAttribute("Slot", slot)
+	if how then
+		model:SetAttribute(how, true)
+	end
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model.Parent = folderIn(plot, "Ducks")
 
@@ -247,14 +252,70 @@ local function clearPlot(index)
 	folderIn(plot, "Orbs"):ClearAllChildren()
 end
 
--- rebuild every duck on the plot (after a merge or a skin change)
+-- rebuild every duck on the plot (after a skin change)
 local function respawnDucks(session)
 	folderIn(plotModel(session.plot), "Ducks"):ClearAllChildren()
 	session.ducks = {}
 	local newest
 	for slot, owned in session.data.ducks do
 		if slot <= #slots then
-			newest = spawnDuck(session, slot, owned)
+			newest = spawnDuck(session, slot, owned, "Redress")
+		end
+	end
+	return newest
+end
+
+-- After a merge or fusion only the used ducks leave. The others keep their
+-- models (so they stay where they had wandered to) and take their new slot
+-- numbers. `used` = old slot numbers; returns the models that are on their way out.
+local function retireDucks(session, used)
+	local function renumbered(slot)
+		if table.find(used, slot) then
+			return nil
+		end
+		local new = slot
+		for _, gone in used do
+			if gone < slot then
+				new -= 1
+			end
+		end
+		return new
+	end
+	local leaving = {}
+	for _, model in folderIn(plotModel(session.plot), "Ducks"):GetChildren() do
+		local slot = model:GetAttribute("Slot")
+		if slot then
+			local new = renumbered(slot)
+			model:SetAttribute("Slot", new)
+			if not new then
+				table.insert(leaving, model)
+			end
+		end
+	end
+	for index = #session.ducks, 1, -1 do
+		local new = renumbered(session.ducks[index].slot)
+		if new then
+			session.ducks[index].slot = new
+		else
+			table.remove(session.ducks, index)
+		end
+	end
+	return leaving
+end
+
+-- gives a model to every owned duck that has none yet; returns the last one made
+local function fillDucks(session)
+	local has = {}
+	for _, model in folderIn(plotModel(session.plot), "Ducks"):GetChildren() do
+		local slot = model:GetAttribute("Slot")
+		if slot then
+			has[slot] = true
+		end
+	end
+	local newest
+	for slot, owned in session.data.ducks do
+		if slot <= #slots and not has[slot] then
+			newest = spawnDuck(session, slot, owned, "Merged")
 		end
 	end
 	return newest
@@ -724,15 +785,19 @@ local function merge(player, everything)
 		end
 	end
 	Rewards.progress(player, "Merge", made)
+	local leaving = retireDucks(session, used)
 	publish(player)
 	Hub.tutorial(player, "Merge")
 	-- the old ducks swirl together first, then the new one appears
-	feedbackRemote:FireClient(player, "Vortex", 0, "", used)
+	feedbackRemote:FireClient(player, "Vortex", 0, "", leaving)
 	task.delay(Config.MergeFX.Seconds, function()
 		if sessions[player] ~= session then
 			return
 		end
-		local newest = respawnDucks(session)
+		for _, model in leaving do
+			model:Destroy()
+		end
+		local newest = fillDucks(session)
 		feedbackRemote:FireClient(player, "Merge", made, Config.DuckName(newTier, mutation), newTier, newest)
 	end)
 end
@@ -859,12 +924,13 @@ actionRemote.OnServerEvent:Connect(function(player, action, argument)
 			travel(player, argument)
 		end
 	elseif action == "Multi" then
-		-- cycle 1, 2, 3 up to what the rebirths allow
+		-- the x1 / x2 / x3 pills: any count the rebirths allow
 		local session = sessions[player]
-		if session and os.clock() - (session.lastMulti or 0) >= Config.ShopCooldown then
+		if session and os.clock() - (session.lastMulti or 0) >= Config.MultiPickCooldown
+			and type(argument) == "number" and argument % 1 == 0
+			and argument >= 1 and argument <= Config.MaxHatch(session.data.rebirths) then
 			session.lastMulti = os.clock()
-			local most = Config.MaxHatch(session.data.rebirths)
-			session.multi = (session.multi or 1) % most + 1
+			session.multi = argument
 			publish(player)
 		end
 	end
@@ -984,7 +1050,8 @@ Hub.init({
 	end,
 	publish = publish,
 	spawnDuck = spawnDuck,
-	respawnDucks = respawnDucks,
+	retireDucks = retireDucks,
+	fillDucks = fillDucks,
 	maxSlots = Config.MaxDucks,
 	burstOrbs = Crystals.burst,
 	announce = Progression.announce,
@@ -1124,39 +1191,6 @@ local function flatDistance(a, b)
 end
 
 Crystals.build()
-
--- Rebirthed players run fast enough to hop off props, so the invisible edges are built tall
-do
-	local top = Config.Bounds.WallTop
-	-- stretch a standing wall upwards, keeping its foot where it is
-	local function raise(part)
-		local foot = part.Position.Y - part.Size.Y / 2
-		part.Size = Vector3.new(part.Size.X, top - foot, part.Size.Z)
-		part.Position = Vector3.new(part.Position.X, (top + foot) / 2, part.Position.Z)
-	end
-	for _, barrier in world.Island.EdgeBarriers:GetChildren() do
-		raise(barrier)
-	end
-	for _, island in world.Islands:GetChildren() do
-		local ground = island:WaitForChild("Ground")
-		local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
-		for _, part in island:GetChildren() do
-			if part.Name == "Wall" and part.Size.Z > 30 then
-				-- a bridge side is sloped: stand a tall wall over it instead
-				local foot = ground.Position.Y - 2
-				local side = part.Position - outward * part.Position:Dot(outward)
-				local at = Vector3.new(side.X, (top + foot) / 2, side.Z) + outward * 80
-				local high = part:Clone()
-				high.Name = "BridgeWallHigh"
-				high.Size = Vector3.new(1, top - foot, 44)
-				high.CFrame = CFrame.lookAt(at, at + outward)
-				high.Parent = island
-			elseif part.Name == "Wall" or string.match(part.Name, "^RailCap") then
-				raise(part)
-			end
-		end
-	end
-end
 
 -- a giant coin lands on a random island that somebody here has unlocked
 task.spawn(function()

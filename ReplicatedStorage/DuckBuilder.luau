@@ -114,7 +114,7 @@ function builders.Tufts(d, color)
 end
 
 function builders.Gem(d, color)
-	d.block(0, 2.5, -0.45, 0.36, 0.36, 0.36, color, CFrame.Angles(math.rad(45), 0, math.rad(45)), Enum.Material.Neon)
+	d.block(0, 2.5, -0.45, 0.36, 0.36, 0.36, color, CFrame.Angles(math.rad(45), 0, math.rad(45)), Enum.Material.Neon).Name = "Headwear"
 end
 
 local function crown(d, x, y, z, size, turn)
@@ -129,7 +129,13 @@ local function crown(d, x, y, z, size, turn)
 end
 
 function builders.Crown(d)
+	local before = #d.model:GetChildren()
 	crown(d, 0, 2.02, -0.45, 1)
+	for index, item in d.model:GetChildren() do
+		if index > before then
+			item.Name = "Headwear" -- a hat skin takes its place
+		end
+	end
 end
 
 function builders.Flames(d)
@@ -370,6 +376,99 @@ function DuckBuilder.markOrigin(model, origin)
 	sparkle.Parent = anchor
 end
 
+-- ---------- hat skins ----------
+-- Same measurements as the accessories above: head top at y 2, its middle at
+-- z -0.45, the eyes at y 1.1, front at z -1.55.
+local hats = {}
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
+
+-- a flat round slab (or a short tube) standing level at x, y, z
+local function disc(d, x, y, z, diameter, height, color, turn, material)
+	return piece(d.model, d.anchor, Vector3.new(height, diameter, diameter) * d.k, d.at(x, y, z) * (turn or CFrame.identity) * UPRIGHT, color, Enum.PartType.Cylinder, material)
+end
+
+function hats.Pirate(d, skin)
+	local black = Color3.fromRGB(28, 26, 34)
+	d.oval(0, 2.12, -0.45, 2.9, 0.34, 1.9, black)
+	d.oval(0, 2.5, -0.4, 1.7, 1.15, 1.25, black)
+	d.block(0, 2.27, -0.42, 1.72, 0.2, 1.22, skin.Color)
+	d.oval(0, 2.66, -1.04, 0.42, 0.42, 0.14, WHITE) -- skull
+	for _, side in { -1, 1 } do
+		d.block(0, 2.5, -1.08, 0.66, 0.09, 0.06, WHITE, CFrame.Angles(0, 0, side * 0.6))
+	end
+	d.oval(-0.56, 1.1, -1.66, 0.66, 0.6, 0.12, black) -- eye patch
+	d.block(-0.2, 1.45, -1.52, 1.5, 0.08, 0.08, black, CFrame.Angles(0, 0, 0.45))
+	disc(d, 1.34, 0.75, -0.45, 0.42, 0.1, GOLD, UPRIGHT, Enum.Material.Metal) -- earring
+end
+
+function hats.Ninja(d, skin)
+	local cloth, band = skin.Color, Color3.fromRGB(215, 45, 55)
+	disc(d, 0, 1.72, -0.45, 2.42, 0.34, band)
+	d.block(0, 1.72, -1.66, 0.86, 0.42, 0.1, Color3.fromRGB(200, 205, 215), nil, Enum.Material.Metal)
+	d.block(0, 1.72, -1.72, 0.3, 0.1, 0.04, cloth)
+	for _, side in { -1, 1 } do -- tails of the headband
+		d.block(side * 0.28, 1.52, 1.05, 0.26, 0.09, 1.1, band, CFrame.Angles(0.35, side * 0.35, 0))
+	end
+	-- sword across the back
+	local lean = CFrame.Angles(0, 0, 0.7)
+	local function sword(y, w, h, depth, color, material)
+		local cf = d.at(0, 0.15, 1.95) * lean * CFrame.new(0, y * d.k, 0)
+		piece(d.model, d.anchor, Vector3.new(w, h, depth) * d.k, cf, color, nil, material)
+	end
+	sword(-0.3, 0.26, 2.2, 0.16, cloth)
+	sword(0.86, 0.66, 0.14, 0.3, GOLD, Enum.Material.Metal)
+	sword(1.32, 0.2, 0.8, 0.18, BLACK)
+	sword(1.78, 0.26, 0.16, 0.24, GOLD, Enum.Material.Metal)
+end
+
+function hats.Astronaut(d, skin)
+	local suit, grey = skin.Color, Color3.fromRGB(130, 140, 160)
+	local helmet = d.ball(0, 1.05, -0.5, 3.1, Color3.fromRGB(170, 220, 255), Enum.Material.Glass)
+	helmet.Transparency = 0.72
+	disc(d, 0, -0.02, -0.45, 2.5, 0.32, suit)
+	disc(d, 0, -0.2, -0.45, 2.6, 0.12, Color3.fromRGB(255, 140, 40))
+	for _, side in { -1, 1 } do
+		disc(d, side * 1.52, 1.1, -0.45, 0.7, 0.24, grey, UPRIGHT)
+		-- jet pack
+		disc(d, side * 0.42, -0.45, 1.95, 0.66, 1.5, suit)
+		disc(d, side * 0.42, -1.28, 1.95, 0.46, 0.18, grey)
+		d.ball(side * 0.42, -1.46, 1.95, 0.34, Color3.fromRGB(255, 150, 30), Enum.Material.Neon)
+	end
+	disc(d, 0.6, 2.75, -0.3, 0.1, 0.6, grey)
+	d.ball(0.6, 3.12, -0.3, 0.26, RED, Enum.Material.Neon)
+end
+
+function hats.Wizard(d, skin)
+	disc(d, 0, 2.02, -0.45, 2.6, 0.16, skin.Color)
+	disc(d, 0, 2.2, -0.45, 1.6, 0.24, GOLD, nil, Enum.Material.Metal)
+	for i, width in { 1.45, 1.12, 0.8, 0.5, 0.26 } do
+		disc(d, i * i * 0.014, 2.12 + i * 0.4, -0.45 + i * i * 0.022, width, 0.42, skin.Color)
+	end
+	d.ball(0.4, 4.32, 0.15, 0.36, Color3.fromRGB(255, 225, 90), Enum.Material.Neon)
+	for _, spot in { { -0.4, 2.62, -1.12 }, { 0.3, 3.1, -0.93 } } do
+		for _, turn in { 0, math.pi / 4 } do
+			d.block(spot[1], spot[2], spot[3], 0.24, 0.24, 0.06, Color3.fromRGB(255, 225, 90), CFrame.Angles(0, 0, turn), Enum.Material.Neon)
+		end
+	end
+end
+
+function hats.Crystal(d, skin)
+	local pink = Color3.fromRGB(235, 130, 255)
+	local function shard(x, y, z, width, tall, color, turn)
+		local cf = d.at(x, y, z) * turn * CFrame.new(0, tall * d.k / 2, 0) * CFrame.Angles(0, math.pi / 4, 0)
+		local body = piece(d.model, d.anchor, Vector3.new(width, tall, width) * d.k, cf, color, nil, Enum.Material.Neon)
+		body.Transparency = 0.15
+		local tip = piece(d.model, d.anchor, Vector3.one * width * 0.72 * d.k, cf * CFrame.new(0, tall * d.k / 2, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), color, nil, Enum.Material.Glass)
+		tip.Transparency = 0.2
+	end
+	shard(0, 1.85, -0.45, 0.42, 1.15, skin.Color, CFrame.identity)
+	for _, side in { -1, 1 } do
+		shard(side * 0.45, 1.8, -0.4, 0.3, 0.78, pink, CFrame.Angles(0, 0, -side * 0.5))
+		shard(side * 0.75, 1.55, -0.3, 0.22, 0.55, skin.Color, CFrame.Angles(0, 0, -side * 0.95))
+		shard(side * 0.6, 0.1, 1.55, 0.34, 0.85, if side > 0 then pink else skin.Color, CFrame.Angles(0.8, 0, -side * 0.45))
+	end
+end
+
 -- Aura skin worn over a duck on its plot. The baked texture is never touched.
 function DuckBuilder.applySkin(model, key, floorTop)
 	local skin = Config.Skins[key]
@@ -422,6 +521,17 @@ function DuckBuilder.applySkin(model, key, floorTop)
 			local spot = centre + Vector3.new(math.cos(angle) * h * 0.6, h * 0.6, math.sin(angle) * h * 0.6)
 			piece(model, anchor, Vector3.one * 0.28, CFrame.new(spot), if i % 2 == 0 then skin.Color else Color3.new(1, 1, 1), Enum.PartType.Ball).Name = "SkinStar"
 		end
+	end
+
+	local hat = hats[key]
+	if hat then
+		-- the hat takes the place of a rarity crown or head gem
+		for _, item in model:GetChildren() do
+			if item.Name == "Headwear" then
+				item:Destroy()
+			end
+		end
+		hat(kit(model), skin)
 	end
 
 	if skin.ParticleRate > 0 then

@@ -17,6 +17,7 @@ return function(ui)
 	local look, follow = Config.Flock, Config.Follower
 	local random = Random.new()
 	local states = {} -- [model] = state; strong on purpose, cleared when the duck is gone
+	local remembered = {} -- [plot name][slot] = state, for ducks that get rebuilt
 
 	local function yawOf(direction)
 		return math.atan2(-direction.X, -direction.Z)
@@ -123,6 +124,8 @@ return function(ui)
 		end
 
 		local flockmates = {}
+		local memory = remembered[plot.Name] or {}
+		remembered[plot.Name] = memory
 		for _, model in folder:GetChildren() do
 			local foot = model:GetAttribute("Foot")
 			if foot and model:GetAttribute("Home") then
@@ -135,7 +138,21 @@ return function(ui)
 						-- a new duck waits for its hatch animation before wandering
 						rest = clock + Config.HatchSeconds + random:NextNumber(0.3, look.PauseMax),
 					}
+					local old = memory[model:GetAttribute("Slot")]
+					local merged = ui.mergeAt
+					if model:GetAttribute("Redress") and old then
+						-- same duck in new clothes: carry on from where it was
+						state.at, state.yaw, state.rest = old.at, old.yaw, old.rest
+					elseif model:GetAttribute("Merged") and merged and clock - merged.time < Config.MergeFX.Seconds + 3 then
+						-- the merged duck appears where the vortex closed
+						local centre = floor.CFrame:PointToObjectSpace(merged.position)
+						state.at = Vector2.new(centre.X, centre.Z)
+					end
 					states[model] = state
+				end
+				local slot = model:GetAttribute("Slot")
+				if slot then
+					memory[slot] = state
 				end
 				table.insert(flockmates, { model = model, state = state })
 			end

@@ -435,7 +435,18 @@ local function kit(ui)
 		return button
 	end
 
-	-- state: "ready" (glowing emerald), "claimed" (muted tick) or "waiting"
+	-- the emerald circle with a white tick that marks anything already claimed
+	function ui.tickBadge(parent, position, size)
+		local badge = make("Frame", { Name = "Tick", AnchorPoint = Vector2.new(0.5, 0.5), Position = position, Size = UDim2.fromOffset(size, size), BackgroundColor3 = popup.Owned, BorderSizePixel = 0, ZIndex = 4 }, parent)
+		badge:SetAttribute("Plain", true)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, badge)
+		make("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1) }, badge)
+		local mark = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = math.floor(size * 0.68), TextColor3 = Color3.new(1, 1, 1), Text = "✓", ZIndex = 4 }, badge)
+		mark:SetAttribute("Styled", true)
+		return badge
+	end
+
+	-- state: "ready" (glowing emerald), "claimed" (green tick badge) or "waiting"
 	local pulses = {}
 	function ui.claimState(button, state, text)
 		local line = edge(button, popup.Slate, 2.5)
@@ -449,10 +460,17 @@ local function kit(ui)
 			pulses[button]:Cancel()
 			line.Transparency = 0
 			line.Color, line.Thickness = popup.Slate, 2.5
-			button.Text = if state == "claimed" then "✔ CLAIMED" else text
+			button.Text = if state == "claimed" then "CLAIMED" else text
 			button.BackgroundColor3 = if state == "claimed" then popup.Claimed else Config.Theme.Grey
 		end
-		button.TextTransparency = if state == "claimed" then 0.35 else 0
+		button.TextTransparency = 0
+		local badge = button:FindFirstChild("Tick")
+		if state == "claimed" and not badge then
+			badge = ui.tickBadge(button, UDim2.new(0, 10, 0.5, 0), 24)
+		end
+		if badge then
+			badge.Visible = state == "claimed"
+		end
 	end
 
 	-- a scrolling area below `top` pixels
