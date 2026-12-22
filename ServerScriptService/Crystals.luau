@@ -142,7 +142,8 @@ local function coinSpot(model, ground, top, settings)
 	local outer = settings.IslandRadius - settings.Size / 2 - settings.EdgeMargin
 	for _ = 1, settings.Tries do
 		local angle = random:NextNumber(0, math.pi * 2)
-		local distance = random:NextNumber(settings.EggClearance, outer)
+		-- even over the area, not bunched towards the middle
+		local distance = math.sqrt(random:NextNumber(settings.EggClearance ^ 2, outer ^ 2))
 		local at = centre + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
 		if clearSpot(model, ground, at, settings) then
 			return at

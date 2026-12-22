@@ -499,6 +499,26 @@ local function kit(ui)
 		return holder
 	end
 
+	-- a row of picture chips (GameConfig.RewardChips), centred and sharing the width
+	local Icons = require(script.Parent:WaitForChild("Icons"))
+	function ui.chips(parent, list, position, size)
+		local row = make("Frame", { Name = "Chips", Position = position, Size = size, BackgroundTransparency = 1 }, parent)
+		make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+		for order, entry in list do
+			local chip = make("Frame", { Name = "Chip" .. order, Size = UDim2.new(1 / #list, -4, 1, 0), LayoutOrder = order, BackgroundColor3 = entry.Color:Lerp(Config.Theme.Track, 0.68), BorderSizePixel = 0 }, row)
+			chip:SetAttribute("Plain", true)
+			make("UISizeConstraint", { MaxSize = Vector2.new(88, 200) }, chip)
+			make("UICorner", { CornerRadius = UDim.new(0, 8) }, chip)
+			make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1.5, Color = entry.Color }, chip)
+			local icon = Icons.holder(chip, UDim2.fromScale(0.5, 0.39), UDim2.fromScale(0.68, 0.5))
+			Icons.draw(entry.Icon, icon)
+			local text = make("TextLabel", { Position = UDim2.new(0, 2, 0.68, 0), Size = UDim2.new(1, -4, 0.3, 0), BackgroundTransparency = 1 }, chip)
+			style(text, 15)
+			text.Text = entry.Text
+		end
+		return row
+	end
+
 	-- header bar with a big X, then a scrolling list
 	function ui.window(name, title)
 		local frame = panel("Frame", name, Config.Theme.Window, UDim2.fromScale(popup.Size.X, popup.Size.Y), UDim2.fromScale(0.5, 0.5), gui)

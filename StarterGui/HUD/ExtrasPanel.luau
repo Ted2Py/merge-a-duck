@@ -1,4 +1,4 @@
--- Banners, Duck Index, playtime Gifts, background music and mute button.
+-- Banners, playtime Gifts, Rebirth and Merge windows, background music and mute.
 -- HUDClient calls this once and passes its UI helpers in `ui`.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -149,9 +149,11 @@ return function(ui)
 	end
 
 	local bannerToken = 0
+	local notice -- the news pill, made below
 	local function showBanner(text, color)
 		bannerToken += 1
 		local token = bannerToken
+		notice.Visible = false -- the two share one spot
 		announceBanner.Text = text
 		announceBanner.BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), 0.45)
 		announceBanner.Visible = true
@@ -165,6 +167,50 @@ return function(ui)
 	end
 	ui.showBanner = showBanner
 
+	-- ---------- glossy news pill: an icon, a headline and a line under it ----------
+	local news = Config.Notice
+	notice = plain("Frame", { Name = "Notice", AnchorPoint = Vector2.new(0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Visible = false, ZIndex = 4 }, gui)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, notice)
+	local noticeEdge = make("UIStroke", { Name = "Border", Thickness = 3 }, notice)
+	local paint = make("UIGradient", { Rotation = 90 }, notice)
+	local noticeScale = make("UIScale", {}, notice)
+	local gloss = plain("Frame", { Position = UDim2.new(0, 18, 0, 4), Size = UDim2.new(1, -36, 0.34, 0), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 8 }, notice)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, gloss)
+	local medal = plain("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 5, 0.5, 0), Size = UDim2.fromOffset(news.Height - 10, news.Height - 10), BackgroundColor3 = Config.SignPill.Color, BorderSizePixel = 0, ZIndex = 9 }, notice)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, medal)
+	local medalEdge = make("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1) }, medal)
+	local medalIcon = Icons.holder(medal, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.78, 0.78), 10)
+	local function noticeLine(y, height, size)
+		local label = plain("TextLabel", { Position = UDim2.new(0, news.Height + 4, 0, y), Size = UDim2.new(1, -news.Height - 22, 0, height), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), ZIndex = 10 }, notice)
+		make("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 9 }, label)
+		make("UIStroke", { Thickness = 2, Color = Color3.fromRGB(25, 20, 40) }, label)
+		return label
+	end
+	local headline = noticeLine(6, 25, 23)
+	local detail = noticeLine(31, 17, 15)
+	local noticeToken = 0
+	function ui.showNotice(icon, title, text, color)
+		noticeToken += 1
+		local token = noticeToken
+		placeBanner()
+		notice.Size = UDim2.fromOffset(math.min(news.Width, gui.AbsoluteSize.X * news.MaxScreen), news.Height)
+		notice.Position = announceBanner.Position
+		paint.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.15), color:Lerp(Color3.new(0, 0, 0), 0.55))
+		noticeEdge.Color = color:Lerp(Color3.new(1, 1, 1), 0.45)
+		medalEdge.Color = color
+		Icons.draw(icon, medalIcon)
+		headline.Text, detail.Text = title, text
+		announceBanner.Visible = false
+		notice.Visible = true
+		noticeScale.Scale = 0.6
+		game:GetService("TweenService"):Create(noticeScale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		task.delay(news.Seconds, function()
+			if token == noticeToken then
+				notice.Visible = false
+			end
+		end)
+	end
+
 	-- ---------- windows ----------
 	local window = ui.window -- header bar, X and list, from UIKit
 	local function toggle(button, frame)
@@ -174,191 +220,6 @@ return function(ui)
 		end)
 	end
 
-	-- ---------- duck index ----------
-	local indexWindow, indexList = window("IndexWindow", "DUCK INDEX")
-	toggle(indexButton, indexWindow)
-	-- taller than the other windows, so a whole card fits under the progress bar
-	indexWindow.Size = UDim2.fromScale(Config.Popup.Size.X, 0.96)
-	make("UIGridLayout", { CellSize = UDim2.fromOffset(126, 170), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, indexList)
-
-	local percent = Config.Percent
-
-	-- milestone progress above the cards
-	local under = Config.Popup.HeaderHeight + 6
-	indexList.Position = UDim2.fromOffset(0, under + 60)
-	indexList.Size = UDim2.new(1, 0, 1, -(under + 60))
-	local progress = make("Frame", { Name = "Milestones", Position = UDim2.fromOffset(4, under), Size = UDim2.new(1, -8, 0, 54), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0 }, indexWindow)
-	make("UICorner", { CornerRadius = UDim.new(0, 12) }, progress)
-	ui.edge(progress, Config.Popup.Slate, 2.5)
-	local progressText = make("TextLabel", { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 22), BackgroundTransparency = 1 }, progress)
-	style(progressText, 19)
-	local nextText = make("TextLabel", { Position = UDim2.fromOffset(8, 36), Size = UDim2.new(1, -16, 0, 16), BackgroundTransparency = 1 }, progress)
-	style(nextText, 15)
-	nextText.TextColor3 = Color3.fromRGB(255, 215, 90)
-	local track = make("Frame", { Position = UDim2.new(0, 12, 0, 24), Size = UDim2.new(1, -30, 0, 11), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, progress)
-	track:SetAttribute("Plain", true)
-	make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
-	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Config.Theme.Emerald, BorderSizePixel = 0 }, track)
-	fill:SetAttribute("Plain", true)
-	make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
-	local last = Config.Milestones[#Config.Milestones].Count
-	local marks = {}
-	for i, step in Config.Milestones do
-		local mark = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(step.Count / last, 0.5), Size = UDim2.fromOffset(16, 16), BorderSizePixel = 0 }, track)
-		mark:SetAttribute("Plain", true)
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }, mark)
-		make("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1) }, mark)
-		marks[i] = mark
-	end
-	local function refreshProgress()
-		local count = player:GetAttribute("DexCount") or 0
-		local upcoming
-		for i, step in Config.Milestones do
-			marks[i].BackgroundColor3 = if count >= step.Count then Config.Theme.Gold else Config.Theme.Grey
-			if not upcoming and count < step.Count then
-				upcoming = step
-			end
-		end
-		fill.Size = UDim2.fromScale(math.clamp(count / last, 0, 1), 1)
-		progressText.Text = "Discovered " .. math.min(count, last) .. "/" .. last
-		nextText.Text = if upcoming then "At " .. upcoming.Count .. ": " .. upcoming.Text else "All rewards unlocked!"
-	end
-	player:GetAttributeChangedSignal("DexCount"):Connect(refreshProgress)
-	refreshProgress()
-	ui.feedbackRemote.OnClientEvent:Connect(function(kind, amount, message)
-		if kind == "Milestone" then
-			ui.play("Unlock")
-			ui.pop(indexButton)
-			ui.shake(indexButton)
-			ui.float(amount .. " DUCKS FOUND!", Color3.fromRGB(255, 220, 60))
-			ui.showToast("Index reward: " .. message, Color3.fromRGB(255, 220, 90))
-		end
-	end)
-
-	-- the same model (and accessories) as the duck on your plot, lit evenly and untinted
-	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
-	local function duckView(parent, tier, known)
-		local view = make("ViewportFrame", { Name = "View", Size = UDim2.new(1, 0, 0, 92), BackgroundTransparency = 1, Ambient = Color3.fromRGB(190, 190, 200), LightColor = Color3.fromRGB(255, 250, 240), LightDirection = Vector3.new(-0.4, -0.7, 1), ZIndex = 2 }, parent)
-		ReplicatedStorage:WaitForChild("Assets"):WaitForChild("BaseDuck")
-		local model = DuckBuilder.create(tier)
-		if known then
-			DuckBuilder.decorate(model, tier, 0, true)
-		else
-			-- a plain black silhouette until you hatch one
-			local mesh = model:FindFirstChildWhichIsA("MeshPart")
-			mesh.TextureID = ""
-			mesh.Color = Color3.new(0, 0, 0)
-			view.Ambient, view.LightColor = Color3.new(0, 0, 0), Color3.new(0, 0, 0)
-		end
-		model.Parent = view
-		local box, size = model:GetBoundingBox()
-		local camera = make("Camera", { FieldOfView = 30 }, view)
-		local distance = size.Magnitude / 2 / math.sin(math.rad(15)) * Config.IndexStyle.Zoom
-		camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0.55, 0.28, -1).Unit * distance, box.Position)
-		view.CurrentCamera = camera
-		return model, model:GetPivot()
-	end
-
-	local cards, shown = {}, {}
-	for index, tier in Config.Tiers do
-		local card = make("Frame", { Name = tier.Name, BackgroundColor3 = Color3.fromRGB(150, 160, 195), BorderSizePixel = 0, LayoutOrder = index }, indexList)
-		make("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
-		local border = make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 3 }, card)
-		local glows = {}
-		for _, ring in { { 90, 0.72 }, { 66, 0.55 } } do
-			local glow = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.fromOffset(ring[1], ring[1]), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = ring[2], BorderSizePixel = 0 }, card)
-			glow:SetAttribute("Plain", true) -- no border or shading from UIKit
-			make("UICorner", { CornerRadius = UDim.new(1, 0) }, glow)
-			table.insert(glows, glow)
-		end
-		local sparkles = {}
-		for _, spot in { { 0.14, 16, 18 }, { 0.86, 34, 14 }, { 0.16, 72, 12 }, { 0.84, 80, 18 } } do
-			local sparkle = Icons.holder(card, UDim2.new(spot[1], 0, 0, spot[2]), UDim2.fromOffset(spot[3], spot[3]), 3)
-			Icons.draw("Sparkle", sparkle)
-			table.insert(sparkles, sparkle)
-		end
-		local name = make("TextLabel", { Position = UDim2.fromOffset(0, 92), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, card)
-		style(name, 20)
-		local odds = make("TextLabel", { Position = UDim2.fromOffset(0, 118), Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1 }, card)
-		style(odds, 15)
-		-- one badge per mutation, lit once you have owned that kind of this duck
-		local badges = {}
-		local count = #Config.Mutations
-		for number, mutation in Config.Mutations do
-			local badge = make("TextLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (number - (count + 1) / 2) * 30, 0, 141), Size = UDim2.fromOffset(25, 25), BorderSizePixel = 0, Text = mutation.Short }, card)
-			badge:SetAttribute("Plain", true)
-			make("UICorner", { CornerRadius = UDim.new(1, 0) }, badge)
-			style(badge, 16)
-			local rim = make("UIStroke", { Name = "Rim", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 2 }, badge)
-			badges[number] = { label = badge, rim = rim }
-		end
-		cards[index] = { frame = card, name = name, odds = odds, border = border, glows = glows, sparkles = sparkles, badges = badges }
-	end
-
-	local function refreshIndex()
-		local known = {}
-		for _, value in string.split(player:GetAttribute("Discovered") or "", ",") do
-			if tonumber(value) then
-				known[tonumber(value)] = true
-			end
-		end
-		local odds = Config.EggOdds(Config.PlayerLuck(player), nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
-		local found = string.split(player:GetAttribute("Mutations") or "", ",")
-		for index, card in cards do
-			for number, badge in card.badges do
-				local owned = table.find(found, tostring(index + 10 * number)) ~= nil
-				local mutation = Config.Mutations[number]
-				badge.label.BackgroundColor3 = if owned then mutation.Color else Config.IndexStyle.Unknown
-				badge.label.TextTransparency = if owned then 0 else 0.5
-				badge.rim.Color = if owned then Color3.new(1, 1, 1) else mutation.Color
-			end
-			local has = known[index] == true
-			if shown[index] ~= has then
-				shown[index] = has
-				local old = card.frame:FindFirstChild("View")
-				if old then
-					old:Destroy()
-				end
-				card.model, card.home = duckView(card.frame, index, has)
-			end
-			card.name.Text = if has then Config.Tiers[index].Name else "???"
-			card.name.TextColor3 = Color3.new(1, 1, 1)
-			local color = Config.IndexStyle.Cards[index]
-			card.frame.BackgroundColor3 = if has then Config.IndexStyle.Card else Config.IndexStyle.Unknown
-			card.border.Color = color
-			for ring, glow in card.glows do
-				glow.BackgroundColor3 = color
-				glow.BackgroundTransparency = 0.72 + 0.14 * (2 - ring)
-			end
-			for _, sparkle in card.sparkles do
-				sparkle.Visible = has
-			end
-			card.odds.Text = "Basic egg " .. percent(odds[index])
-		end
-	end
-
-	-- discovered ducks sway and sparkle while the Index is open
-	game:GetService("RunService").RenderStepped:Connect(function()
-		if not indexWindow.Visible then
-			return
-		end
-		local clock = os.clock() * Config.IndexStyle.SwingSpeed
-		for index, card in cards do
-			if shown[index] and card.model then
-				local angle = math.rad(Config.IndexStyle.SwingDegrees) * math.sin(clock + index)
-				card.model:PivotTo(CFrame.new(card.home.Position) * CFrame.Angles(0, angle, 0) * card.home.Rotation)
-				for i, sparkle in card.sparkles do
-					local fade = 0.5 + 0.5 * math.sin(clock * 2 + i * 1.7 + index)
-					for _, ray in sparkle:GetChildren() do
-						if ray:IsA("Frame") then
-							ray.BackgroundTransparency = fade
-						end
-					end
-				end
-			end
-		end
-	end)
-
 	-- ---------- gifts ----------
 	local giftsWindow, giftsList = window("GiftsWindow", "PLAYTIME GIFTS")
 	toggle(giftsButton, giftsWindow)
@@ -366,11 +227,7 @@ return function(ui)
 	local tiles = {}
 	for index, gift in Config.Gifts do
 		local card = ui.card(giftGrid, index)
-		local icon = Icons.holder(card, UDim2.new(0.5, 0, 0, 30), UDim2.fromOffset(44, 44))
-		Icons.draw(Config.RewardIcon(gift), icon)
-		local what = ui.label(card, UDim2.fromOffset(4, 53), UDim2.new(1, -8, 0, 38), 17)
-		what.TextWrapped = true
-		what.Text = Config.RewardText(gift)
+		ui.chips(card, Config.RewardChips(gift), UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 82))
 		local after = ui.label(card, UDim2.fromOffset(4, 92), UDim2.new(1, -8, 0, 16), 15)
 		after.Text = "after " .. gift.Minutes .. " min"
 		after.TextColor3 = Color3.fromRGB(255, 220, 110)
@@ -674,13 +531,10 @@ return function(ui)
 
 	-- ---------- updates ----------
 	player.AttributeChanged:Connect(function(name)
-		if name == "Discovered" or name == "LuckSeconds" or name == "BoostTick" or name == "Mutations" or name == "Rebirths" or name == "LuckBonus" then
-			refreshIndex()
-		elseif name == "GiftsClaimed" then
+		if name == "GiftsClaimed" then
 			refreshGifts()
 		end
 	end)
-	refreshIndex()
 	task.spawn(function()
 		while true do
 			refreshGifts()
@@ -697,11 +551,11 @@ return function(ui)
 	ui.feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, _, _, mutation)
 		if kind == "Announce" then
 			local mutated = mutation and Config.Mutations[mutation]
-			showBanner(text .. " hatched a " .. string.upper(Config.DuckName(tier, mutation or 0)) .. " Duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
+			showBanner(text .. " hatched " .. (Config.A(Config.DuckName(tier, mutation or 0)):gsub(" .+", string.upper)) .. " Duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
 			ui.play("Announce")
 		elseif kind == "MegaCoin" then
 			local island = Config.Place(amount)
-			showBanner("💰 A Giant Mega Coin landed on " .. island.Name .. "!", Config.Theme.Gold)
+			ui.showNotice("Coins", "MEGA COIN SPAWNED!", "A giant coin landed on " .. island.Name, island.Color)
 			ui.play("Announce")
 		elseif kind == "Gift" then
 			ui.play("Gift")

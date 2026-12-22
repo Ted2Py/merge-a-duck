@@ -39,11 +39,27 @@ for name, info in Config.Sounds do
 	wire.Parent = audio
 	sounds[name] = audio
 end
+-- spam-proof sounds take turns over a few copies, so none cuts another off
+local pools = {}
+for name, size in Config.SoundPool do
+	pools[name] = { sounds[name], next = 1 }
+	for _ = 2, size do
+		local copy = sounds[name]:Clone() -- the Wire comes with it
+		copy:FindFirstChildOfClass("Wire").SourceInstance = copy
+		copy.Parent = SoundService
+		table.insert(pools[name], copy)
+	end
+end
 local muted = false -- the speaker button silences everything
 local function play(name)
 	local audio = sounds[name]
 	if muted or Config.Sounds[name].Id == 0 then
 		return
+	end
+	local pool = pools[name]
+	if pool then
+		audio = pool[pool.next]
+		pool.next = pool.next % #pool + 1
 	end
 	audio.TimePosition = 0
 	audio:Play()
@@ -257,14 +273,7 @@ local function showToast(text, color)
 	end)
 end
 
-local function short(number)
-	if number >= 1e6 then
-		return string.format("%.1fM", number / 1e6)
-	elseif number >= 1e4 then
-		return string.format("%.1fK", number / 1e3)
-	end
-	return tostring(number)
-end
+local short = Config.Short
 
 -- State
 local ui -- filled in below, shared with the panel modules
@@ -304,7 +313,8 @@ eggButton.Activated:Connect(function()
 	actionRemote:FireServer("BuyEgg", player:GetAttribute("BuyContext"))
 end)
 
--- the island you stand on; on your own plot, your best unlocked egg
+-- on an island: that island's egg; anywhere else (hub, plots, bridges): your
+-- best unlocked egg
 local function buyContext()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local world = workspace:FindFirstChild("World")
@@ -336,15 +346,7 @@ local function buyContext()
 			end
 		end
 	end
-	local plot = world.Plots:FindFirstChild("Plot" .. (player:GetAttribute("PlotIndex") or 0))
-	local floor = plot and plot:FindFirstChild("Floor")
-	if floor then
-		local at = floor.CFrame:PointToObjectSpace(root.Position)
-		if math.abs(at.X) <= floor.Size.X / 2 and math.abs(at.Z) <= floor.Size.Z / 2 then
-			return best
-		end
-	end
-	return 0
+	return best
 end
 task.spawn(function()
 	while true do
@@ -417,7 +419,7 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		float("-" .. short(amount), Color3.fromRGB(255, 120, 120))
 		-- reveal the result when the egg animation (WorldFX) finishes
 		-- a rare one is named as its showcase egg bursts
-		local wait = if Config.IsShowcase(tier, mutation) then Config.Showcase.Seconds * Config.Showcase.Burst else Config.HatchSeconds
+		local wait = if Config.IsShowcase(tier, mutation) then Config.Showcase.Seconds * Config.Showcase.Burst else Config.HatchSeconds * Config.Hatch.Burst
 		task.delay(wait, function()
 			play("Hatch")
 			if Config.IsShowcase(tier, mutation) then
@@ -428,7 +430,7 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 				float("x" .. mutated.Multiplier .. " " .. string.upper(mutated.Name) .. "!", mutated.Color)
 				pop(toast)
 			end
-			showToast("You hatched a " .. text .. " duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
+			showToast("You hatched " .. Config.A(text) .. " duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
 		end)
 	elseif kind == "Rebirth" then
 		play("Rebirth")
@@ -446,16 +448,16 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		shake(mergeButton)
 		popModel(model)
 		float(Config.MergeFX.Text .. (if amount > 1 then "  x" .. amount else ""), Config.Tiers[tier].Color)
-		showToast("You made a " .. text .. " duck!", Config.Tiers[tier].Color)
+		showToast("You made " .. Config.A(text) .. " duck!", Config.Tiers[tier].Color)
 	elseif kind == "Code" then
 		play("Code")
 		pop(coins)
 		shake(coins)
 		codeBox.Text = ""
-		showCodeStatus("Redeemed! +" .. short(amount) .. " coins & a " .. text .. " duck", true)
+		showCodeStatus("Redeemed! +" .. short(amount) .. " coins & " .. Config.A(text) .. " duck", true)
 		float("+" .. short(amount) .. " coins", Color3.fromRGB(255, 220, 60))
 		if not codesWindow.Visible then -- otherwise the popup's own banner says it
-			showToast("Code redeemed: coins + a " .. text .. " duck!", Config.Tiers[tier].Color)
+			showToast("Code redeemed: coins + " .. Config.A(text) .. " duck!", Config.Tiers[tier].Color)
 		end
 	elseif kind == "Error" then
 		play("Error")
@@ -533,6 +535,7 @@ function ui.eggCard(name, offsetY)
 	make("UIStroke", { Thickness = 1.5, Color = Color3.new(1, 1, 1), Transparency = card.Edge }, back)
 	local function row(x, y, width, height, color)
 		local label = make("TextLabel", { Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(width, height), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = color, Text = "" }, back)
+		make("UIStroke", { Color = Color3.new(0, 0, 0), StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize, Thickness = Config.WorldText.Stroke }, label)
 		label:SetAttribute("Styled", true) -- already styled, leave it alone
 		return label
 	end
@@ -569,7 +572,9 @@ end
 local UIKit = require(gui:WaitForChild("UIKit"))
 UIKit.kit(ui) -- popup building blocks, used by every panel
 require(gui:WaitForChild("ShopPanel"))(ui)
-require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, index, gifts, music
+require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, gifts, music
+require(gui:WaitForChild("DuckCard"))(ui) -- hover / tap stat card
+require(gui:WaitForChild("IndexPanel"))(ui) -- duck index
 require(gui:WaitForChild("RewardsPanel"))(ui) -- quests and daily rewards
 require(gui:WaitForChild("HubPanel"))(ui) -- fusion, boost totem, combo, tutorial
 require(gui:WaitForChild("WorldFX"))(ui) -- islands, bobbing, hatch animation
@@ -809,8 +814,8 @@ do
 	button.Activated:Connect(function()
 		pop(button)
 		actionRemote:FireServer("Quack")
+		play("Quack") -- every tap, frenzy or not
 		if (player:GetAttribute("FrenzyEndsAt") or 0) <= workspace:GetServerTimeNow() then
-			play("Quack")
 			float("Quack!", Color3.fromRGB(255, 235, 120))
 		end
 	end)
@@ -840,20 +845,21 @@ end
 
 UIKit.apply(ui) -- shared look, applied last
 
--- your own plot's nameplate has a green edge on your screen
+-- your own plot's floating name is starred on your screen
 local function markPlot()
 	local index = player:GetAttribute("PlotIndex")
 	if not index then
 		return
 	end
 	local floor = workspace:WaitForChild("World"):WaitForChild("Plots"):WaitForChild("Plot" .. index):WaitForChild("Floor")
-	local trim = floor:WaitForChild("Nameplate"):WaitForChild("Label"):WaitForChild("Trim")
+	local label = floor:WaitForChild("Nameplate"):WaitForChild("Label")
+	local mark = Config.Nameplate.OwnMark
 	local function paint()
-		if trim.Color ~= Config.Nameplate.Own then
-			trim.Color = Config.Nameplate.Own
+		if string.sub(label.Text, 1, #mark) ~= mark then
+			label.Text = mark .. label.Text
 		end
 	end
-	trim:GetPropertyChangedSignal("Color"):Connect(paint)
+	label:GetPropertyChangedSignal("Text"):Connect(paint)
 	paint()
 end
 player:GetAttributeChangedSignal("PlotIndex"):Connect(markPlot)

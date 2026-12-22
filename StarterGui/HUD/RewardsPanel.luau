@@ -33,14 +33,14 @@ return function(ui)
 	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, questsList)
 	local rows = {}
 	for index = 1, Config.Quests.Active do
-		local frame = ui.card(questsList, index, 80)
-		local icon = Icons.holder(frame, UDim2.fromOffset(30, 30), UDim2.fromOffset(40, 40))
+		local frame = ui.card(questsList, index, 66)
+		local icon = Icons.holder(frame, UDim2.fromOffset(28, 25), UDim2.fromOffset(34, 34))
 		Icons.draw("Quests", icon)
-		local title = ui.label(frame, UDim2.fromOffset(58, 7), UDim2.new(0.68, -64, 0, 24), 20, LEFT)
-		local reward = ui.label(frame, UDim2.fromOffset(58, 32), UDim2.new(0.68, -64, 0, 18), 16, LEFT)
+		local title = ui.label(frame, UDim2.fromOffset(52, 4), UDim2.new(0.68, -58, 0, 22), 19, LEFT)
+		local reward = ui.label(frame, UDim2.fromOffset(52, 27), UDim2.new(0.68, -58, 0, 17), 15, LEFT)
 		reward.TextColor3 = YELLOW
-		local fill = ui.bar(frame, UDim2.fromOffset(12, 60), UDim2.new(0.68, -20, 0, 12))
-		local claim = ui.claimButton(frame, UDim2.new(0.68, 0, 0, 15), UDim2.new(0.32, -8, 0, 50))
+		local fill = ui.bar(frame, UDim2.fromOffset(12, 49), UDim2.new(0.68, -20, 0, 10))
+		local claim = ui.claimButton(frame, UDim2.new(0.68, 0, 0, 9), UDim2.new(0.32, -8, 0, 48))
 		claim.Activated:Connect(function()
 			ui.pop(claim)
 			ui.actionRemote:FireServer("ClaimQuest", index)
@@ -86,7 +86,7 @@ return function(ui)
 	local days = {}
 	for day, reward in Config.Daily.Rewards do
 		local finale = day == total
-		local frame, icon, what, tick
+		local frame, tick
 		if finale then
 			-- the last day gets the whole width and a gold banner
 			frame = ui.card(dailyList, 2, 100)
@@ -94,20 +94,15 @@ return function(ui)
 			local heading = ui.label(frame, UDim2.fromOffset(8, 5), UDim2.new(1, -16, 0, 22), 20)
 			heading.Text = "DAY " .. day .. "  ·  GRAND FINALE"
 			heading.TextColor3 = Config.Theme.Gold
-			icon = Icons.holder(frame, UDim2.new(0, 36, 0, 62), UDim2.fromOffset(48, 48))
-			what = ui.label(frame, UDim2.fromOffset(70, 32), UDim2.new(1, -78, 1, -38), 16, LEFT)
-			tick = ui.tickBadge(frame, UDim2.fromOffset(56, 78), 22) -- on the icon's corner
+			ui.chips(frame, Config.RewardChips(reward), UDim2.fromOffset(6, 30), UDim2.new(1, -12, 1, -36))
+			tick = ui.tickBadge(frame, UDim2.new(1, -18, 0, 16), 22) -- in the corner
 		else
 			frame = ui.card(dayGrid, day)
 			ui.label(frame, UDim2.fromOffset(2, 4), UDim2.new(1, -4, 0, 18), 16).Text = "DAY " .. day
-			icon = Icons.holder(frame, UDim2.new(0.5, 0, 0, 43), UDim2.fromOffset(34, 34))
-			what = ui.label(frame, UDim2.fromOffset(3, 64), UDim2.new(1, -6, 0, 44), 14)
-			tick = ui.tickBadge(frame, UDim2.new(0.5, 17, 0, 54), 20) -- on the icon's corner, clear of text and edges
+			ui.chips(frame, Config.RewardChips(reward), UDim2.fromOffset(3, 28), UDim2.new(1, -6, 1, -32))
+			tick = ui.tickBadge(frame, UDim2.new(1, -13, 0, 13), 20) -- in the corner, clear of the chips
 		end
-		Icons.draw(Config.RewardIcon(reward), icon)
-		what.TextWrapped = true
-		what.Text = Config.RewardText(reward, if finale then "  +  " else nil)
-		days[day] = { frame = frame, icon = icon, what = what, tick = tick, finale = finale }
+		days[day] = { frame = frame, tick = tick, finale = finale }
 	end
 
 	-- which day is next, and can it be claimed now?

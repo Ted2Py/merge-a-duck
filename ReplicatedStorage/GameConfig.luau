@@ -4,6 +4,27 @@ local GameConfig = {}
 GameConfig.StartingCoins = 50 -- enough for the first egg straight away
 GameConfig.StarterDuckTier = 1
 
+-- ============ SHORT NUMBERS ============
+-- 9999, then 10.0K, 1.0M, 2.08B, 1.00T, 1.00Qa
+GameConfig.Numbers = {
+	From = 1e4, -- smaller numbers are written out
+	Suffixes = { "K", "M", "B", "T", "Qa", "Qi" },
+	Decimals = { 1, 1, 2, 2, 2, 2 },
+}
+function GameConfig.Short(number)
+	local look = GameConfig.Numbers
+	if number < look.From then
+		return tostring(math.floor(number))
+	end
+	local value, step = number / 1000, 1
+	-- move up as soon as rounding would print 1000 of the smaller unit
+	while step < #look.Suffixes and value >= 1000 - 0.5 / 10 ^ look.Decimals[step] do
+		value /= 1000
+		step += 1
+	end
+	return string.format("%." .. look.Decimals[step] .. "f", value) .. look.Suffixes[step]
+end
+
 -- Eggs: price = BaseCost * CostGrowth ^ (eggs bought since the last rebirth), rounded
 GameConfig.Egg = {
 	BaseCost = 50,
@@ -33,7 +54,7 @@ GameConfig.Islands = {
 	{ Key = "Cloud",
 		Accessories = { "Wings", "Halo" }, Name = "Cloud Island", EggName = "Heaven Egg", Rebirths = 6,
 		EggCost = 200000, CostGrowth = 1.3, CoinMultiplier = 8, MutationBoost = 2,
-		Odds = { 0, 0, 0, 82, 15, 3 }, Promise = "EPIC OR BETTER!", CrystalValue = 400, Color = Color3.fromRGB(255, 215, 100), Tint = Color3.fromRGB(255, 244, 210) },
+		Odds = { 0, 0, 0, 82, 15, 3 }, Promise = "EPIC OR BETTER!", CrystalValue = 400, Color = Color3.fromRGB(255, 215, 100), Tint = Color3.fromRGB(232, 220, 184) },
 	{ Key = "Frozen",
 		Accessories = { "IceCrown" }, Name = "Frozen Island", EggName = "Glacier Egg", Rebirths = 2,
 		EggCost = 6000, CostGrowth = 1.28, CoinMultiplier = 3,
@@ -137,7 +158,7 @@ GameConfig.EggLooks = {
 	Frozen = { Shell = Color3.fromRGB(150, 215, 255), Material = Enum.Material.Ice, Crystal = Color3.fromRGB(120, 205, 255), Frost = Color3.fromRGB(235, 250, 255) },
 	Galaxy = { Shell = Color3.fromRGB(46, 18, 92), Ring = Color3.fromRGB(255, 205, 70), Glow = Color3.fromRGB(205, 120, 255) },
 	Jungle = { Shell = Color3.fromRGB(20, 140, 92), Vine = Color3.fromRGB(52, 105, 40), Leaf = Color3.fromRGB(245, 195, 50) },
-	Cloud = { Shell = Color3.fromRGB(250, 246, 235), Feather = Color3.fromRGB(255, 255, 255), Tip = Color3.fromRGB(255, 232, 160), Halo = Color3.fromRGB(255, 205, 50) },
+	Cloud = { Shell = Color3.fromRGB(250, 246, 235), Feather = Color3.fromRGB(255, 255, 255), Tip = Color3.fromRGB(255, 232, 160), Halo = Color3.fromRGB(214, 172, 60) },
 }
 
 -- ============ PASS 14: HUB, EVENTS, ONBOARDING ============
@@ -155,7 +176,7 @@ GameConfig.MergeFX = {
 GameConfig.Alcove = { Center = Vector3.new(0, 0, -12), Size = Vector3.new(23, 0.12, 12),
 	Color = Color3.fromRGB(58, 66, 96), Trim = Color3.fromRGB(255, 196, 40) }
 GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-5.7, 0, -12), PromptDistance = 12,
-	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 10.2 }
+	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 12.4 }
 GameConfig.Boost = {
 	Gems = 3,
 	Seconds = 5 * 60,
@@ -163,7 +184,7 @@ GameConfig.Boost = {
 	Position = Vector3.new(5.7, 0, -12),
 	PromptDistance = 12,
 	PromptOffset = Vector3.new(0, 3.5, 5),
-	SignHeight = 12.6,
+	SignHeight = 12.4, -- level with the Fusion Machine's
 	Multiplier = 2,
 	Kinds = {
 		Luck = { Name = "2x LUCK", Color = Color3.fromRGB(80, 235, 140) },
@@ -281,7 +302,13 @@ GameConfig.Gifts = {
 
 -- ============ GAME FEEL ============
 GameConfig.Bob = { Height = 0.22, Speed = 2.6, TiltDegrees = 5, MaxDistance = 160 }
-GameConfig.HatchSeconds = 0.8
+-- every hatch plays in front of the camera: the island's own egg shakes harder
+-- and harder, bursts in the rarity colour and the duck pops in. Rare ducks use
+-- GameConfig.Showcase for a longer, bigger version.
+GameConfig.HatchSeconds = 1.4
+GameConfig.Hatch = { Burst = 0.6, Distance = 7, Scale = 0.42, EggHeight = 3.4, Beams = 6 }
+-- sounds that may overlap themselves get this many players, used in turn
+GameConfig.SoundPool = { Quack = 8 }
 -- Background music. Swap the Id to change the track.
 GameConfig.Music = { Id = 1841885938, Volume = 0.18 }
 
@@ -352,6 +379,13 @@ GameConfig.Leaderboard = {
 	GlobalRebirthsStore = "DuckSimTopRebirths_v1",
 	GlobalIndexStore = "DuckSimTopIndex_v1",
 	GlobalTimeStore = "DuckSimTopTime_v1", -- seconds played
+	-- each board's frame and title colour
+	Accents = {
+		Coins = Color3.fromRGB(250, 185, 35),
+		Rebirths = Color3.fromRGB(45, 190, 255),
+		Index = Color3.fromRGB(40, 205, 125),
+		Time = Color3.fromRGB(200, 95, 255),
+	},
 	GlobalRefresh = 90, -- seconds between all-time reads
 	-- two boards each side of the hub, all turned towards FaceTo (the spawn)
 	Spots = {
@@ -376,7 +410,7 @@ end
 -- Stat: Hatch (eggs bought), Merge, Sell (coins earned), Collect (orbs picked up),
 -- Rebirth (total rebirths, not counted per quest). Once = never comes back.
 GameConfig.Quests = {
-	Active = 3,
+	Active = 5,
 	CycleGrowth = 0.5,
 	-- Island = only offered once that island is unlocked (number in GameConfig.Islands).
 	-- The first number in Text is replaced by the goal.
@@ -448,9 +482,42 @@ function GameConfig.RewardText(reward, joiner)
 	return table.concat(parts, joiner or "\n")
 end
 
+-- one picture chip per part of a reward: { Icon, Text, Color }
+function GameConfig.RewardChips(reward)
+	local chips = {}
+	local function add(icon, text, color)
+		table.insert(chips, { Icon = icon, Text = text, Color = color })
+	end
+	if reward.Tier then
+		local mutation = GameConfig.Mutations[reward.Mutation or 0]
+		local tier = GameConfig.Tiers[reward.Tier]
+		add("Duck", (if mutation then mutation.Name .. " " else "") .. tier.Name, if mutation then mutation.Color else tier.Color)
+	end
+	if reward.Egg then
+		local island = GameConfig.Islands[reward.Egg]
+		add("Egg" .. island.Key, island.Key .. " egg", island.Color)
+	end
+	if reward.Gems then
+		add("Gem", "x" .. reward.Gems, Color3.fromRGB(150, 100, 255))
+	end
+	if reward.Coins then
+		add("Coins", GameConfig.Short(reward.Coins), Color3.fromRGB(240, 170, 30))
+	end
+	if reward.LuckSeconds then
+		add("Luck", reward.LuckSeconds // 60 .. "m luck", Color3.fromRGB(60, 200, 110))
+	end
+	if reward.CoinSeconds then
+		add("CoinBoost", reward.CoinSeconds // 60 .. "m 2x", Color3.fromRGB(245, 190, 40))
+	end
+	if reward.Skin then
+		add("Duck", GameConfig.Skins[reward.Skin].Name .. " skin", GameConfig.Skins[reward.Skin].Color)
+	end
+	return chips
+end
+
 -- the HUD icon that stands for a reward (its most exciting part)
 function GameConfig.RewardIcon(reward)
-	return if reward.Egg then "Egg" elseif reward.Tier then "Duck" elseif reward.Gems then "Gem"
+	return if reward.Egg then "Egg" .. GameConfig.Islands[reward.Egg].Key elseif reward.Tier then "Duck" elseif reward.Gems then "Gem"
 		elseif reward.Coins then "Coins" elseif reward.LuckSeconds then "Clover" else "Coins"
 end
 
@@ -503,7 +570,8 @@ GameConfig.Nameplate = {
 	MaxDistance = 110, -- farther nameplates are hidden
 	OnTop = true, -- the floating name draws over water and scenery
 	Owned = Color3.fromRGB(255, 255, 255),
-	Own = Color3.fromRGB(120, 255, 140), -- your own plot, on your screen
+	OwnMark = "★ ", -- in front of your own plot's name, on your screen
+	Neutral = Color3.fromRGB(150, 158, 176), -- borders of an empty plot
 	Empty = Color3.fromRGB(255, 255, 255),
 	Plaque = Color3.fromRGB(15, 23, 42), -- backing of the sign and nameplate
 	PlaqueTransparency = 0.05,
@@ -513,6 +581,21 @@ GameConfig.Nameplate = {
 	BillboardEdge = 0.07, -- same on the floating name, share of the text size
 	TrimThickness = 8, -- sign edge, pixels of its 50-per-stud canvas
 	SignSize = Vector3.new(6.4, 2.8, 0.4),
+}
+
+-- ============ SIGN PILLS ============
+-- dark backing for the other floating signs, so sky and water never wash them out
+GameConfig.SignPill = {
+	Color = Color3.fromRGB(15, 23, 42),
+	Transparency = 0.05,
+	Trim = Color3.fromRGB(250, 195, 50),
+	OpenTrim = Color3.fromRGB(60, 220, 120), -- an unlocked gate
+	Edge = 2.5, -- border, pixels
+	HubSize = Vector2.new(9, 2.2), -- studs, Fusion Machine and Boost Totem
+	GateSize = Vector2.new(11, 3.6), -- bridge signs
+	HubDistance = 60,
+	GateDistance = 65,
+	LandmarkDistance = 110, -- EGGS, SELL and the World 2 sign
 }
 
 -- ============ WORLD TEXT ============
@@ -786,8 +869,8 @@ GameConfig.EggCard = {
 	Width = 8.4,
 	Height = 5,
 	MaxDistance = 34,
-	Color = Color3.fromRGB(18, 24, 44),
-	Transparency = 0.25,
+	Color = Color3.fromRGB(15, 23, 42),
+	Transparency = 0.05,
 	Edge = 0.75, -- outline transparency
 }
 -- where the hatch button floats: this far in front of the egg, and this far up
@@ -957,7 +1040,7 @@ GameConfig.MegaCoin = {
 	Size = 8, -- studs across
 	-- it lands anywhere flat and clear on the island
 	IslandRadius = 26,
-	EdgeMargin = 2, -- kept between the coin and the cliff
+	EdgeMargin = 1, -- kept between the coin and the cliff
 	EggClearance = 9, -- from the island centre (egg pedestal)
 	CrystalClearance = 3, -- gap to a crystal
 	PropClearance = 1, -- gap to trees, rocks and portals
@@ -971,10 +1054,23 @@ GameConfig.MegaCoin = {
 	SpinSpeed = 2.5,
 }
 
+-- ============ DUCK STAT CARD ============
+-- hover (mouse) or tap (touch) a duck on a plot or in the Index
+GameConfig.DuckCard = {
+	Size = Vector2.new(216, 128),
+	Reach = 60, -- studs from the camera
+	Pick = 46, -- how close to the duck the pointer must be, pixels
+	TapSeconds = 4,
+	CheckEvery = 0.1,
+}
+
+-- the glossy pill for Mega Coin and Golden Duck news (pixels)
+GameConfig.Notice = { Width = 380, MaxScreen = 0.34, Height = 54, Seconds = 4.5 }
+
 -- ============ RARE HATCH SHOWCASE ============
 GameConfig.Showcase = {
 	MinTier = 4, -- Epic and up, or any mutation
-	Seconds = 1.4,
+	Seconds = 2.2,
 	Burst = 0.55, -- share of the time the egg shakes before bursting
 	Distance = 14, -- studs in front of the camera
 	Beams = 8,
@@ -1022,6 +1118,11 @@ end
 
 function GameConfig.GemReward(rebirths)
 	return GameConfig.Gems.Base + rebirths // GameConfig.Gems.Every
+end
+
+-- "a Rare", "an Epic": the word with its article in front
+function GameConfig.A(word)
+	return (if string.match(word, "^[AEIOUaeiou]") then "an " else "a ") .. word
 end
 
 return GameConfig

@@ -43,6 +43,28 @@ return function(ui)
 		end)
 	end
 
+	-- ---------- dark pill behind a world sign ----------
+	local function plaque(label, trim, distance)
+		local look = Config.SignPill
+		local board = label:FindFirstAncestorWhichIsA("BillboardGui")
+		board.MaxDistance, board.AlwaysOnTop, board.LightInfluence = distance, false, 0
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.Position = UDim2.fromScale(0.5, 0.5)
+		label.Size = UDim2.fromScale(0.96, 0.92)
+		label.BackgroundColor3, label.BackgroundTransparency = look.Color, look.Transparency
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label:SetAttribute("Styled", true)
+		if not label:FindFirstChild("Trim") then
+			make("UICorner", { CornerRadius = UDim.new(0.25, 0) }, label)
+			make("UIPadding", { PaddingLeft = UDim.new(0.05, 0), PaddingRight = UDim.new(0.05, 0), PaddingTop = UDim.new(0.08, 0), PaddingBottom = UDim.new(0.08, 0) }, label)
+			make("UIStroke", { Color = Color3.new(0, 0, 0), StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize, Thickness = Config.WorldText.Stroke }, label)
+			make("UIStroke", { Name = "Trim", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = look.Edge }, label)
+		end
+		label.Trim.Color = trim
+	end
+
 	-- ---------- island gates and egg boards ----------
 	local flash = make("Frame", { Name = "Flash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, ZIndex = 20, Active = false }, gui)
 	local unlocked, boards = {}, {}
@@ -75,7 +97,9 @@ return function(ui)
 				sign.Text = if open
 					then string.upper(island.Name) .. "\nUNLOCKED"
 					else "LOCKED\n" .. string.upper(island.Name) .. "\nNeeds " .. island.Rebirths .. (if island.Rebirths == 1 then " Rebirth" else " Rebirths")
-				sign.TextColor3 = if open then Color3.fromRGB(140, 255, 160) else Color3.new(1, 1, 1)
+				local pill = Config.SignPill
+			gate.Sign.Size = UDim2.fromScale(pill.GateSize.X, pill.GateSize.Y)
+			plaque(sign, if open then pill.OpenTrim else pill.Trim, pill.GateDistance)
 				-- celebrate only when it opens during this visit
 				if unlocked[index] == false and open then
 					flash.BackgroundTransparency = 0.2
@@ -300,6 +324,11 @@ return function(ui)
 			if not holder or holder:IsA("ScreenGui") or label:GetAttribute("Styled") then
 				return
 			end
+			-- EGGS, SELL and World 2 get the same dark pill as the other signs
+			if holder:IsA("BillboardGui") and (holder.Name == "Label" or holder.Name == "Sign") then
+				plaque(label, Config.SignPill.Trim, Config.SignPill.LandmarkDistance)
+				return
+			end
 			label:SetAttribute("Styled", true)
 			holder.MaxDistance = if holder.MaxDistance > 0 then math.min(holder.MaxDistance, look.MaxDistance) else look.MaxDistance
 			holder.AlwaysOnTop = false
@@ -372,112 +401,156 @@ return function(ui)
 		burst(egg.Position, Color3.fromRGB(255, 245, 180), 20, 0.7)
 	end
 
-	local function hatch(model, color)
-		if not model or not model.Parent then
-			return -- not streamed in: the pedestal wobble still plays
-		end
-		local box, size = model:GetBoundingBox()
-		local show = reveal(model)
-		local egg = localPart({ Size = Vector3.new(2.2, 2.8, 2.2), Color = Color3.fromRGB(250, 245, 230), Material = Enum.Material.SmoothPlastic })
-		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, egg)
-		local cracks = {}
-		for i = 1, 5 do
-			cracks[i] = localPart({ Size = Vector3.new(0.12, 0.8, 0.12), Color = Color3.fromRGB(70, 55, 45), Transparency = 1 })
-		end
-		local base = CFrame.new(box.Position.X, box.Position.Y - size.Y / 2 + 1.4, box.Position.Z) * model:GetPivot().Rotation
-		local started = os.clock()
-		while os.clock() - started < Config.HatchSeconds do
-			local alpha = (os.clock() - started) / Config.HatchSeconds
-			egg.CFrame = base * CFrame.new(0, -1.4, 0) * CFrame.Angles(0, 0, math.sin(alpha * 34) * 0.3 * alpha) * CFrame.new(0, 1.4, 0)
-			for i, crack in cracks do
-				crack.Transparency = if alpha > 0.3 + i * 0.1 then 0 else 1
-				crack.CFrame = egg.CFrame * CFrame.new((i - 3) * 0.28, (i % 2) * 0.35, -1.08) * CFrame.Angles(0, 0, if i % 2 == 0 then 0.7 else -0.7)
-			end
-			RunService.RenderStepped:Wait()
-		end
-		burst(egg.Position, color, 35, 0.8)
-		egg:Destroy()
-		for _, crack in cracks do
-			crack:Destroy()
-		end
-		show()
-	end
-
-	-- ---------- rare hatch showcase ----------
+	-- ---------- hatch reveal ----------
 	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
 	local showing = 0
-	-- Epic+ and mutations: the egg shakes among beams in front of the camera,
-	-- bursts into confetti and the duck spins up. A newer one replaces it.
-	local function showcase(plotDuck, tier, originIndex, mutation)
+
+	local function still(part)
+		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
+	end
+	local function copy(part, parent)
+		local made = part:Clone()
+		for _, child in made:GetChildren() do
+			if not child:IsA("DataModelMesh") then
+				child:Destroy()
+			end
+		end
+		still(made)
+		made.Parent = parent
+		return made
+	end
+	-- the island's own themed egg (or the Meadow egg), shrunk to reveal size
+	local function eggModel(originIndex, height)
+		local island = Config.Islands[originIndex or 0]
+		local real = if island then islands[island.Key].IslandEgg else hubEgg
+		local model = Instance.new("Model")
+		local shell = copy(real, model)
+		model.PrimaryPart = shell
+		local decor = if island then islands[island.Key]:FindFirstChild("EggDecor") else real.Parent
+		for _, item in decor and decor:GetDescendants() or {} do
+			if item:IsA("BasePart") and (island or item.Name == "Speckle") then
+				copy(item, model)
+			end
+		end
+		model:ScaleTo(height / shell.Size.Y)
+		-- the side players see on the island (towards the map centre) faces us
+		local front = Vector3.new(-real.Position.X, 0, -real.Position.Z)
+		front = if front.Magnitude > 1 then front.Unit else Vector3.zAxis
+		return model, CFrame.lookAt(Vector3.zero, front):Inverse() * real.CFrame.Rotation
+	end
+
+	-- the egg shakes harder and harder and cracks, bursts in the rarity colour,
+	-- and the duck pops out. A newer hatch replaces the one playing.
+	local function hatch(plotDuck, tier, originIndex, mutation)
 		showing += 1
 		local token = showing
-		local settings = Config.Showcase
+		local rare = Config.IsShowcase(tier, mutation)
+		local look = if rare then Config.Showcase else Config.Hatch
+		local seconds = if rare then Config.Showcase.Seconds else Config.HatchSeconds
 		local mutated = Config.Mutations[mutation]
 		local color = if mutated then mutated.Color else Config.Tiers[tier].Color
 		local show = if plotDuck and plotDuck.Parent then reveal(plotDuck) else nil
 
-		local egg = localPart({ Size = Vector3.new(3, 3.8, 3), Color = Color3.fromRGB(250, 245, 230), Material = Enum.Material.SmoothPlastic })
-		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, egg)
-		make("PointLight", { Color = color, Range = 14, Brightness = 3 }, egg)
+		-- shown close to the camera, so it sits in front of your own character
+		local k = Config.Hatch.Scale
+		local egg, turned = eggModel(originIndex, Config.Hatch.EggHeight * k)
+		local size = egg.PrimaryPart.Size
+		egg.Parent = workspace
+		local halo = localPart({ Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = color, Transparency = 0.85, Size = Vector3.one })
+		local light = make("PointLight", { Color = color, Range = 16 * k, Brightness = 1 }, halo)
 		local beams = {}
-		for i = 1, settings.Beams do
-			beams[i] = localPart({ Size = Vector3.new(0.3, 4, 0.1), Color = color, Material = Enum.Material.Neon, Transparency = 0.45 })
+		for i = 1, look.Beams do
+			beams[i] = localPart({ Size = Vector3.new(0.3, 4, 0.1) * k, Color = color, Material = Enum.Material.Neon, Transparency = 1 })
+		end
+		local cracks = {}
+		for i = 1, 7 do
+			cracks[i] = localPart({ Size = Vector3.new(0.14 * k, size.Y * 0.24, 0.14 * k), Color = Color3.fromRGB(45, 30, 25), Transparency = 1 })
 		end
 
 		local duck = DuckBuilder.create(tier)
 		for _, part in duck:GetDescendants() do
 			if part:IsA("BasePart") then
-				part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+				still(part)
 			end
 		end
-		local _, size = duck:GetBoundingBox()
-		duck:ScaleTo(duck:GetScale() * Config.Ducks.Height * Config.Tiers[tier].Scale / size.Y)
+		local _, full = duck:GetBoundingBox()
+		duck:ScaleTo(duck:GetScale() * k * Config.Ducks.Height * Config.Tiers[tier].Scale / full.Y)
 		local box, boxSize = duck:GetBoundingBox()
 		duck:PivotTo(duck:GetPivot() + Vector3.new(0, boxSize.Y / 2, 0) - box.Position)
 		DuckBuilder.decorate(duck, tier, 0, true, originIndex)
 		if mutation > 0 then
 			DuckBuilder.mutate(duck, mutation, tier, 0)
 		end
-		local home, middle = duck:GetPivot(), Vector3.new(0, boxSize.Y / 2, 0)
+		local home, scale, middle = duck:GetPivot(), duck:GetScale(), Vector3.new(0, boxSize.Y / 2, 0)
 
-		local burstAt = settings.Seconds * settings.Burst
+		local burstAt = seconds * look.Burst
 		local started, opened = os.clock(), false
-		while os.clock() - started < settings.Seconds and token == showing do
+		while os.clock() - started < seconds and token == showing do
 			local t = os.clock() - started
 			local camera = workspace.CurrentCamera.CFrame
-			local at = camera * Vector3.new(0, 0, -settings.Distance)
+			local at = camera * Vector3.new(0, -0.4 * k, -Config.Hatch.Distance)
 			local facing = CFrame.lookAt(at, Vector3.new(camera.X, at.Y, camera.Z))
 			local plane = CFrame.lookAt(at, camera.Position)
 			for i, beam in beams do
 				local angle = i / #beams * math.pi * 2 + t * 2.5
-				local reach = 2 + math.min(1, t / burstAt) * 2.5
-				beam.Size = Vector3.new(0.3, reach, 0.1)
-				beam.CFrame = plane * CFrame.new(0, 0, -2.5) * CFrame.Angles(0, 0, angle) * CFrame.new(0, reach / 2 + 1.2, 0)
+				local reach = (2 + math.min(1, t / burstAt) * 2.5) * k
+				beam.Size = Vector3.new(0.3 * k, reach, 0.1 * k)
+				beam.Transparency = if opened then 0.45 else 1
+				beam.CFrame = plane * CFrame.new(0, 0, -3 * k) * CFrame.Angles(0, 0, angle) * CFrame.new(0, reach / 2 + 1.4 * k, 0)
 			end
 			if t < burstAt then
 				local alpha = t / burstAt
-				egg.CFrame = facing * CFrame.Angles(0, 0, math.sin(t * 55) * 0.35 * alpha)
+				local swing = math.sin(alpha * alpha * 55) * 0.42 * alpha
+				local shake = CFrame.new(math.sin(t * 70) * 0.18 * k * alpha * alpha, 0, 0)
+				local pose = facing * shake * CFrame.new(0, -size.Y / 2, 0) * CFrame.Angles(0, 0, swing) * CFrame.new(0, size.Y / 2, 0)
+				egg:PivotTo(pose * turned)
+				for i, crack in cracks do
+					crack.Transparency = if alpha > 0.25 + i * 0.09 then 0 else 1
+					crack.CFrame = pose * CFrame.new((i - 4) * size.X * 0.11, (i % 2) * size.Y * 0.1, -size.Z / 2 - 0.05 * k) * CFrame.Angles(0, 0, if i % 2 == 0 then 0.7 else -0.7)
+				end
+				halo.Size = Vector3.one * (k + alpha * size.Y)
+				halo.CFrame = CFrame.new(plane * Vector3.new(0, 0, -size.Z))
+				halo.Transparency = 0.9 - 0.35 * alpha
+				light.Brightness = 1 + 3 * alpha
 			else
 				if not opened then
 					opened = true
-					egg.Transparency = 1
-					ui.play("Reveal")
-					for _, confetti in { color, Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 230, 60), Color3.fromRGB(255, 110, 190) } do
-						burst(at, confetti, 25, 0.45)
+					egg:Destroy()
+					for _, crack in cracks do
+						crack:Destroy()
+					end
+					halo.CFrame = CFrame.new(at)
+					halo.Transparency = 0.15
+					TweenService:Create(halo, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Size = Vector3.one * (if rare then 11 else 7) * k, Transparency = 1 }):Play()
+					burst(at, color, if rare then 50 else 30, 0.7 * k)
+					if rare then
+						for _, confetti in { Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 230, 60), Color3.fromRGB(255, 110, 190) } do
+							burst(at, confetti, 25, 0.45 * k)
+						end
 					end
 					duck.Parent = workspace
+					if show then
+						show()
+						show = nil
+					end
 				end
-				local alpha = math.min(1, (t - burstAt) / (settings.Seconds - burstAt))
-				local spin = (1 - (1 - alpha) ^ 3) * math.pi * 4
-				local lift = math.sin(math.min(1, alpha * 1.6) * math.pi / 2) * 0.8
-				duck:PivotTo(CFrame.new(at + Vector3.new(0, lift - 0.8, 0)) * facing.Rotation * CFrame.Angles(0, spin, 0) * CFrame.new(-middle) * home)
+				local alpha = math.min(1, (t - burstAt) / (seconds - burstAt))
+				-- pop in, overshooting a little
+				local x = math.min(1, alpha * 3) - 1
+				local grow = math.max(0.05, 1 + 2.7 * x * x * x + 1.7 * x * x)
+				local spin = if rare then (1 - (1 - alpha) ^ 3) * math.pi * 4 else (1 - (1 - alpha) ^ 3) * math.pi * 2
+				duck:ScaleTo(scale * grow)
+				duck:PivotTo(CFrame.new(at + Vector3.new(0, -0.6 * k, 0)) * facing.Rotation * CFrame.Angles(0, spin, 0) * CFrame.new(-middle * grow) * (CFrame.new(home.Position * grow) * home.Rotation))
 			end
 			RunService.RenderStepped:Wait()
 		end
 		egg:Destroy()
 		duck:Destroy()
-		for _, beam in beams do
-			beam:Destroy()
+		halo:Destroy()
+		for _, list in { beams, cracks } do
+			for _, part in list do
+				part:Destroy()
+			end
 		end
 		if show then
 			show()
@@ -574,11 +647,7 @@ return function(ui)
 		elseif kind == "Hatch" then
 			local island = originIndex and Config.Islands[originIndex]
 			wobblePedestal(if island then islands[island.Key].IslandEgg else hubEgg)
-			if Config.IsShowcase(tier, mutation) then
-				showcase(extra, tier, originIndex, mutation or 0)
-			else
-				hatch(extra, if mutated then mutated.Color else Config.Tiers[tier].Color)
-			end
+			hatch(extra, tier, originIndex, mutation or 0)
 		elseif kind == "MegaBurst" then
 			ui.play("Sell")
 			ui.float("MEGA COIN! +" .. amount .. " orbs", Color3.fromRGB(255, 220, 60))

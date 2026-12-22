@@ -66,22 +66,53 @@ return function(ui)
 	-- ---------- boost totem window ----------
 	local totemWindow, totemList = ui.window("TotemWindow", "BOOST TOTEM")
 	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, totemList)
-	local about = make("TextLabel", { Size = UDim2.new(1, -10, 0, 48), BackgroundTransparency = 1, LayoutOrder = 0, TextWrapped = true }, totemList)
+	local about = make("TextLabel", { Size = UDim2.new(1, -10, 0, 30), BackgroundTransparency = 1, LayoutOrder = 0, TextWrapped = true, TextScaled = false }, totemList)
 	style(about, 17)
+	local Icons = require(script.Parent:WaitForChild("Icons"))
+	-- two picture cards, one per boost: icon, name, Gem cost and whether it runs
+	local choices = make("Frame", { Name = "Choices", Size = UDim2.new(1, -10, 0, 162), BackgroundTransparency = 1, LayoutOrder = 1 }, totemList)
+	local boostCards = {}
+	for order, kind in { "Luck", "Coins" } do
+		local boost = Config.Boost.Kinds[kind]
+		local button = panel("TextButton", "Boost" .. kind, Config.Theme.Card, UDim2.new(0.5, -5, 1, 0), UDim2.new((order - 1) * 0.5, (order - 1) * 5, 0, 0), choices)
+		button:FindFirstChildOfClass("UIPadding"):Destroy()
+		button:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 14)
+		button.Text = ""
+		local rim = make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 3, Color = boost.Color }, button)
+		local icon = Icons.holder(button, UDim2.new(0.5, 0, 0, 39), UDim2.fromOffset(46, 46))
+		Icons.draw(Config.BuffBar.Buffs[kind].Icon, icon)
+		local name = text(button, UDim2.fromOffset(4, 66), UDim2.new(1, -8, 0, 22), boost.Color, 20)
+		name.Text = boost.Name
+		local cost = plain("Frame", { Name = "Cost", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 94), Size = UDim2.fromOffset(78, 28), BackgroundColor3 = Color3.fromRGB(70, 45, 130), BorderSizePixel = 0 }, button)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, cost)
+		local gem = Icons.holder(cost, UDim2.new(0, 20, 0.5, 0), UDim2.fromOffset(22, 22), 4)
+		Icons.draw("Gem", gem)
+		local price = text(cost, UDim2.fromOffset(36, 3), UDim2.new(1, -44, 1, -6), Color3.new(1, 1, 1), 18)
+		price.Text = tostring(Config.Boost.Gems)
+		local status = text(button, UDim2.new(0, 8, 1, -34), UDim2.new(1, -16, 0, 26), Color3.new(1, 1, 1), 15)
+		status.BackgroundTransparency = 0
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, status)
+		button.Activated:Connect(function()
+			ui.pop(button)
+			ui.actionRemote:FireServer("BuyBoost", kind)
+		end)
+		boostCards[kind] = { button = button, status = status, rim = rim }
+	end
+	local function refreshBoostCards()
+		local gems = player:GetAttribute("Gems") or 0
+		for kind, entry in boostCards do
+			local left = math.ceil((ReplicatedStorage:GetAttribute("Boost" .. kind .. "EndsAt") or 0) - workspace:GetServerTimeNow())
+			local enough = gems >= Config.Boost.Gems
+			entry.status.Text = if left > 0 then string.format("ACTIVE %d:%02d", left // 60, left % 60) elseif enough then "TAP TO BOOST" else "NEED GEMS"
+			entry.status.BackgroundColor3 = if left > 0 then Config.Popup.Owned elseif enough then Config.Theme.Emerald:Lerp(Config.Theme.Track, 0.35) else Config.Theme.Grey
+			entry.rim.Transparency = if left > 0 or enough then 0 else 0.6
+		end
+	end
 	local function totemButton(name, order, color)
 		local button = panel("TextButton", name, color, UDim2.new(1, -10, 0, 48), UDim2.new(), totemList)
 		button.LayoutOrder = order
 		style(button, 21)
 		return button
-	end
-	local gemButtons = {}
-	for order, kind in { "Luck", "Coins" } do
-		local button = totemButton("Boost" .. kind, order, Config.Theme.Grey)
-		button.Activated:Connect(function()
-			ui.pop(button)
-			ui.actionRemote:FireServer("BuyBoost", kind)
-		end)
-		gemButtons[kind] = button
 	end
 	local robux = totemButton("BoostRobux", 3, Config.Theme.Gold)
 	robux.Text = "R$ " .. Config.Shop.ServerLuck.Price .. "  ·  " .. Config.Boost.Kinds.Luck.Name .. " for all"
@@ -92,10 +123,7 @@ return function(ui)
 	local function refreshTotem()
 		local gems = player:GetAttribute("Gems") or 0
 		about.Text = "Boost EVERYONE for " .. Config.Boost.Seconds // 60 .. " minutes. You have " .. gems .. " Gem(s)."
-		for kind, button in gemButtons do
-			button.Text = Config.Boost.Kinds[kind].Name .. "  ·  " .. Config.Boost.Gems .. " Gems"
-			button.BackgroundColor3 = if gems >= Config.Boost.Gems then Config.Boost.Kinds[kind].Color:Lerp(Color3.new(0, 0, 0), 0.25) else Config.Theme.Grey
-		end
+		refreshBoostCards()
 		robux.Visible = player:GetAttribute("PaidRandomAllowed") == true
 	end
 
@@ -248,7 +276,6 @@ return function(ui)
 	-- One square per boost: icon, how strong it is, and a bar draining as it
 	-- runs out. Hover or tap for the details.
 	local UserInputService = game:GetService("UserInputService")
-	local Icons = require(script.Parent:WaitForChild("Icons"))
 	local look = Config.BuffBar
 	local bar = plain("Frame", { Name = "BuffBar", AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(0, look.Size), BackgroundTransparency = 1, ZIndex = 3 }, gui)
 	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, look.Gap), SortOrder = Enum.SortOrder.LayoutOrder }, bar)
@@ -391,6 +418,9 @@ return function(ui)
 			end
 			place()
 			refreshTip()
+			if totemWindow.Visible then
+				refreshBoostCards()
+			end
 			task.wait(0.25)
 		end
 	end)
@@ -407,7 +437,7 @@ return function(ui)
 			ui.play("Reveal")
 			ui.shake(fusionWindow)
 			ui.float("FUSED!", Config.Tutorial.Gold)
-			ui.showToast("You fused a " .. message .. " duck!", Config.Tutorial.Gold)
+			ui.showToast("You fused " .. Config.A(message) .. " duck!", Config.Tutorial.Gold)
 		elseif kind == "Boost" then
 			local boost = Config.Boost.Kinds[extra]
 			ui.play("Unlock")
@@ -415,7 +445,7 @@ return function(ui)
 			ui.setOpen(totemWindow, false)
 		elseif kind == "Chase" then
 			ui.play("Announce")
-			ui.showBanner("✨ A Golden Duck is loose in the hub! Tap it " .. Config.Chase.Hits .. " times!", Config.Theme.Gold)
+			ui.showNotice("Duck", "GOLDEN DUCK LOOSE!", "Catch it in the hub: tap it " .. Config.Chase.Hits .. " times", Config.Theme.Gold)
 		elseif kind == "ChaseHit" then
 			ui.play("Quack")
 			ui.float("HIT " .. amount .. "/" .. Config.Chase.Hits, Config.Tutorial.Gold)

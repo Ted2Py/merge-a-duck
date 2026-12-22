@@ -154,7 +154,7 @@ function Progression.useSkin(player, key)
 			return
 		end
 		if data.coins < skin.Price then
-			hooks.feedback(player, "Error", 0, "Need " .. (skin.Price - data.coins) .. " more coins", "Shop")
+			hooks.feedback(player, "Error", 0, "Need " .. Config.Short(skin.Price - data.coins) .. " more coins", "Shop")
 			return
 		end
 		data.coins -= skin.Price
@@ -240,7 +240,7 @@ function Progression.buyBag(player)
 	if not cost then
 		hooks.feedback(player, "Error", 0, "Your backpack is maxed out", "Shop")
 	elseif data.coins < cost then
-		hooks.feedback(player, "Error", 0, "Need " .. (cost - data.coins) .. " more coins", "Shop")
+		hooks.feedback(player, "Error", 0, "Need " .. Config.Short(cost - data.coins) .. " more coins", "Shop")
 	else
 		data.coins -= cost
 		data.bag += 1
@@ -277,7 +277,7 @@ function Progression.recordScore(userId, data)
 end
 
 local BOARDS = {
-	Coins = { store = "GlobalCoinsStore", value = function(data) return data.coins end },
+	Coins = { store = "GlobalCoinsStore", value = function(data) return data.coins end, text = Config.Short },
 	Rebirths = { store = "GlobalRebirthsStore", value = function(data) return data.rebirths end },
 	Index = { store = "GlobalIndexStore", value = function(data) return #data.dex end },
 	Time = { store = "GlobalTimeStore", value = function(data) return data.timePlayed end, text = Config.PlayTime },
@@ -335,6 +335,10 @@ local function buildBoards()
 			end
 		end
 		board.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		-- each board has its own colour on the frame and title
+		local accent = settings.Accents[name]
+		board.Frame.Color = accent
+		screen.Gui.Title.TextColor3 = accent
 	end
 end
 

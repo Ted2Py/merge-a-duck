@@ -42,30 +42,35 @@ end
 
 -- the name floating right above a machine, on the same dark pill as the plots
 local function sign(model, at, text, color, height)
-	local look = Config.Nameplate
+	local look = Config.SignPill
 	local board = Instance.new("BillboardGui")
 	board.Name = "Label"
-	board.Size = UDim2.fromScale(11, 2.6)
-	board.MaxDistance = Config.WorldText.MaxDistance
+	board.Size = UDim2.fromScale(look.HubSize.X, look.HubSize.Y)
+	board.MaxDistance = look.HubDistance
 	board.LightInfluence = 0
 	local label = Instance.new("TextLabel")
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 	label.Position = UDim2.fromScale(0.5, 0.5)
 	label.Size = UDim2.fromScale(0.96, 0.92)
-	label.BackgroundColor3 = look.Plaque
-	label.BackgroundTransparency = look.PlaqueTransparency
+	label.BackgroundColor3 = look.Color
+	label.BackgroundTransparency = look.Transparency
 	label.TextScaled = true
 	label.Font = Enum.Font.FredokaOne
-	label.TextColor3 = color
+	label.TextColor3 = Color3.new(1, 1, 1)
 	label.Text = text
+	local outline = Instance.new("UIStroke")
+	outline.Color = Color3.new(0, 0, 0)
+	outline.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+	outline.Thickness = Config.WorldText.Stroke
+	outline.Parent = label
 	label:SetAttribute("Styled", true) -- WorldFX leaves it alone
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0.3, 0)
 	corner.Parent = label
 	local trim = Instance.new("UIStroke")
 	trim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	trim.Color = look.Trim
-	trim.Thickness = look.BillboardTrim
+	trim.Color = color
+	trim.Thickness = look.Edge
 	trim.Parent = label
 	local padding = Instance.new("UIPadding")
 	padding.PaddingLeft, padding.PaddingRight = UDim.new(0.05, 0), UDim.new(0.05, 0)
@@ -213,7 +218,7 @@ local function buildTotem(folder)
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness = green, 16, 2.5
 	light.Parent = gem
-	sign(model, at, "SERVER BOOST TOTEM\n2x for everyone!", Color3.fromRGB(140, 255, 180), look.SignHeight)
+	sign(model, at, "BOOST TOTEM\n2x for everyone!", Color3.fromRGB(140, 255, 180), look.SignHeight)
 	prompt(model, at, look.PromptOffset, "Boost the Server", "Boost Totem", look.PromptDistance, function(player)
 		hooks.feedback(player, "OpenTotem", 0)
 	end)

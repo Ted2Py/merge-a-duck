@@ -133,6 +133,17 @@ local function setSign(index, ownerName, rebirths)
 		sign.SurfaceGui.LightInfluence = 0 -- no washed-out look in bright light
 	end
 	plate.Text = text
+	-- ground border, sign edge and floating name all wear the plot's own colour
+	local own = plot:GetAttribute("PlotColor")
+	if not own then
+		own = plot.BorderBack.Color
+		plot:SetAttribute("PlotColor", own)
+	end
+	local color = if ownerName then own else look.Neutral
+	for _, side in { "BorderBack", "BorderFront", "BorderLeft", "BorderRight" } do
+		plot[side].Color = color
+	end
+	plate.Trim.Color = color
 	local board = plot.Floor:FindFirstChild("Nameplate")
 	if not board then
 		board = Instance.new("BillboardGui")
@@ -154,6 +165,7 @@ local function setSign(index, ownerName, rebirths)
 	end
 	board.Label.Text = text
 	board.Label.TextColor3 = if ownerName then look.Owned else look.Empty
+	board.Label.Trim.Color = color
 end
 for index = 1, plotCount do
 	setSign(index)
@@ -204,6 +216,7 @@ local function buildDuck(session, duck, spot, floorTop, rotation, scale)
 	model:SetAttribute("Home", model:GetPivot())
 	model:SetAttribute("Foot", body.Position - Vector3.new(0, body.Size.Y / 2, 0))
 	model:SetAttribute("Phase", random:NextNumber(0, 6))
+	model:SetAttribute("Duck", duck) -- tier, island and finish, for the stat card
 	return model
 end
 
@@ -524,6 +537,7 @@ local function publish(player)
 	player:SetAttribute("Discovered", Progression.discover(data))
 	Progression.milestones(player, session)
 	player:SetAttribute("DexCount", #data.dex)
+	player:SetAttribute("Dex", table.concat(data.dex, ","))
 	player:SetAttribute("LuckBonus", Config.LuckBonus(data))
 	player:SetAttribute("CoinBonus", Config.CoinBonus(data))
 	player:SetAttribute("HatchWait", Config.HatchWait(data))
@@ -607,7 +621,7 @@ local function buyEgg(player, originIndex)
 			break
 		end
 		if data.coins < cost then
-			problem = "Need " .. (cost - data.coins) .. " more coins"
+			problem = "Need " .. Config.Short(cost - data.coins) .. " more coins"
 			break
 		end
 		data.coins -= cost
@@ -693,7 +707,7 @@ local function rebirth(player)
 	local data = session.data
 	local cost = Config.RebirthCost(data.rebirths)
 	if data.coins < cost then
-		feedbackRemote:FireClient(player, "Error", 0, "Rebirth needs " .. (cost - data.coins) .. " more coins", "Rebirth")
+		feedbackRemote:FireClient(player, "Error", 0, "Rebirth needs " .. Config.Short(cost - data.coins) .. " more coins", "Rebirth")
 		return
 	end
 	data.rebirths += 1
