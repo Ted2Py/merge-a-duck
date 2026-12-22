@@ -152,15 +152,15 @@ GameConfig.MergeFX = {
 -- 5 ducks of one rarity and finish make 1 of the next finish (Golden, Shiny, Rainbow)
 -- The two machines stand side by side in an alcove at the back of the hub, clear
 -- of every plot entrance. PromptOffset is where the button floats: up and in front.
-GameConfig.Alcove = { Center = Vector3.new(0, 0, -28), Size = Vector3.new(24, 0.12, 12),
+GameConfig.Alcove = { Center = Vector3.new(0, 0, -25), Size = Vector3.new(22, 0.12, 11),
 	Color = Color3.fromRGB(58, 66, 96), Trim = Color3.fromRGB(255, 196, 40) }
-GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-6.5, 0, -28), PromptDistance = 12,
+GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-5.5, 0, -25), PromptDistance = 12,
 	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 9.6 }
 GameConfig.Boost = {
 	Gems = 3,
 	Seconds = 5 * 60,
 	Cooldown = 2,
-	Position = Vector3.new(6.5, 0, -28),
+	Position = Vector3.new(5.5, 0, -25),
 	PromptDistance = 12,
 	PromptOffset = Vector3.new(0, 3.5, 5),
 	SignHeight = 11.4,
