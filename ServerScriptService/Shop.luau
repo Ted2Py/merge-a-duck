@@ -26,6 +26,21 @@ local function givePass(player, key)
 	player:SetAttribute("Has_" .. key, true)
 end
 
+-- The "purchase finished" event can be faked by an exploiter, so a pass is only
+-- unlocked once Roblox itself says this player owns it. Yields.
+local function confirmPass(player, item)
+	for attempt = 1, Config.PassCheck.Tries do
+		local ok, has = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, item.Id)
+		if ok and has then
+			return true
+		end
+		if attempt < Config.PassCheck.Tries then
+			task.wait(Config.PassCheck.Wait)
+		end
+	end
+	return false
+end
+
 -- Call once per player. Yields.
 function Shop.setup(player)
 	-- if the policy lookup fails, treat the player as restricted
@@ -127,7 +142,9 @@ function Shop.init(newHooks)
 			return
 		end
 		for key, item in Config.Shop do
-			if item.Kind == "Pass" and item.Id == passId then
+			if item.Kind == "Pass" and item.Id == passId and not Shop.has(player, key)
+				and confirmPass(player, item) and player.Parent and not Shop.has(player, key)
+			then
 				givePass(player, key)
 				hooks.feedback(player, "Purchase", 0, item.Name .. " unlocked!")
 			end

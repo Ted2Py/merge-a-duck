@@ -660,6 +660,8 @@ GameConfig.Shop = {
 		Name = "Server 2x Luck" },
 }
 GameConfig.ShopCooldown = 1
+-- how often a just-bought game pass is checked for ownership, and the gap (seconds)
+GameConfig.PassCheck = { Tries = 4, Wait = 2 }
 GameConfig.ReceiptHistory = 100 -- purchase ids remembered per player
 
 -- Odds are relative weights (they add up to 100, so they read as percentages).
