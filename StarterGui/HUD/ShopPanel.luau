@@ -55,7 +55,7 @@ return function(ui)
 	end
 
 	local itemGrid = ui.grid(list, 1, 2, 164)
-	local ICONS = { DoubleCoins = "Coins", AutoCollect = "Bag", CoinPack = "Coins", LuckBoost = "Clover" }
+	local ICONS = { DoubleCoins = "Coins", AutoCollect = "Bag", CoinPack = "Coins", LuckBoost = "Clover", StarterPack = "Duck", ServerLuck = "Clover" }
 	local cards = {}
 	for key, item in Config.Shop do
 		local card, name, about, buy
@@ -96,6 +96,9 @@ return function(ui)
 	cards.DoubleCoins.about.Text = "Every sale pays x" .. Config.Shop.DoubleCoins.Multiplier .. " coins. Forever."
 	cards.AutoCollect.about.Text = "Orbs on your plot fly into your bag. Forever."
 	cards.CoinPack.about.Text = Config.Shop.CoinPack.Coins .. " coins right now."
+	local pack = Config.Shop.StarterPack
+	cards.StarterPack.about.Text = Config.Islands[pack.Island].Key .. " " .. Config.Tiers[pack.Tier].Name .. " duck + " .. pack.CoinBoost // 60 .. "m 2x Coins. Once."
+	cards.ServerLuck.about.Text = "2x luck for EVERYONE, " .. Config.Boost.Seconds // 60 .. " min."
 
 	local function describeBoost()
 		local boost = Config.Shop.LuckBoost
@@ -197,6 +200,7 @@ return function(ui)
 		end
 		local left = player:GetAttribute("LuckSeconds") or 0
 		local clock = string.format("%d:%02d", left // 60, left % 60)
+		local lucky = Config.IsLucky(player)
 		shopButton.Text = if left > 0 then clock else "SHOP"
 		shopButton:SetAttribute("Icon", if left > 0 then "Clover" else "Shop")
 		describeBoost()
@@ -208,12 +212,12 @@ return function(ui)
 		bagBuy.Text = if cost then ui.short(cost) .. " coins" else "MAX"
 		bagBuy.BackgroundColor3 = if cost and (player:GetAttribute("Coins") or 0) >= cost then Config.Theme.Emerald else Config.Theme.Grey
 		local bonus = player:GetAttribute("LuckBonus")
-		local odds = Config.EggOdds(left > 0, nil, player:GetAttribute("Rebirths") or 0, bonus)
+		local odds = Config.EggOdds(lucky, nil, player:GetAttribute("Rebirths") or 0, bonus)
 		-- the list shows the odds of the egg the BUY button is selling
 		local island = Config.Islands[player:GetAttribute("BuyContext") or 0]
-		local shown = if island then Config.EggOdds(left > 0, island.Odds, player:GetAttribute("Rebirths") or 0, bonus) else odds
+		local shown = if island then Config.EggOdds(lucky, island.Odds, player:GetAttribute("Rebirths") or 0, bonus) else odds
 		local eggName = if island then string.upper(island.EggName) else "EGG"
-		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (2x luck " .. clock .. ")" else "")
+		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (2x luck " .. clock .. ")" elseif lucky then " (server 2x luck)" else "")
 		for index, tier in Config.Tiers do
 			rows[index].Text = tier.Name .. "  " .. percent(shown[index])
 		end
@@ -221,7 +225,7 @@ return function(ui)
 		for index, mutation in Config.Mutations do
 			mutationRows[index].Text = mutation.Name .. "  " .. percent(chances[index]) .. "   (sells x" .. mutation.Multiplier .. ")"
 		end
-		hubCard.set("Duck Egg  ·  " .. ui.short(player:GetAttribute("EggCost") or 0), if left > 0 then "2x luck is on!" else "Starter egg", odds, Config.MutationText())
+		hubCard.set("Duck Egg  ·  " .. ui.short(player:GetAttribute("EggCost") or 0), if lucky then "2x luck is on!" else "Starter egg", odds, Config.MutationText())
 		for key, card in cards do
 			local item = Config.Shop[key]
 			card.frame.Visible = not item.PaidRandom or player:GetAttribute("PaidRandomAllowed") == true
@@ -275,7 +279,7 @@ return function(ui)
 			for _, orb in extra do
 				fly(orb[1], orb[2])
 			end
-			ui.play("Collect")
+			ui.orbSound()
 			ui.pop(gui.TopBar.Collected)
 			ui.float("+" .. amount, Color3.fromRGB(150, 210, 255))
 		elseif kind == "Purchase" then

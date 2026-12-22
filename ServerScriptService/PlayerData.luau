@@ -73,6 +73,10 @@ local function defaults()
 		upgrades = {}, -- [upgrade key] = level bought with gems
 		bag = 0, -- backpack level bought with coins
 		gemsBackfilled = false, -- past rebirths have been paid their Gems
+		CompletedTutorial = false,
+		tutorialDone = {}, -- [step key] = true
+		starterPack = false, -- the one-time Starter Duck Pack was bought
+		coinBoostSeconds = 0, -- 2x coins time left, counts down while playing
 	}
 end
 
@@ -94,6 +98,10 @@ function PlayerData.load(userId)
 				data[key] = saved[key]
 			end
 		end
+	end
+	-- anyone who already got going before the tutorial existed skips it
+	if type(saved) == "table" and saved.CompletedTutorial == nil and ((saved.rebirths or 0) > 0 or (saved.eggsBought or 0) > 0) then
+		data.CompletedTutorial = true
 	end
 	if #data.ducks == 0 then
 		data.ducks = { Config.StarterDuckTier }

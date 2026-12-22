@@ -369,6 +369,63 @@ return function(ui)
 		end
 	end)
 
+	-- ---------- golden duck chase ----------
+	-- the server only publishes its path; the duck itself is drawn here
+	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
+	local function chase(marker)
+		local tier = #Config.Tiers - 1
+		local duck = DuckBuilder.create(tier)
+		for _, part in duck:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored, part.CanCollide, part.CanTouch = true, false, false
+			end
+		end
+		local _, size = duck:GetBoundingBox()
+		duck:ScaleTo(duck:GetScale() * Config.Chase.Height / size.Y)
+		local box, boxSize = duck:GetBoundingBox()
+		duck:PivotTo(duck:GetPivot() + Vector3.new(0, boxSize.Y / 2, 0) - box.Position)
+		DuckBuilder.mutate(duck, 1, tier, 0)
+		local home = duck:GetPivot()
+		local function glowPart(properties)
+			properties.Anchored, properties.CanCollide, properties.CanTouch, properties.CastShadow = true, false, false, false
+			return make("Part", properties, duck)
+		end
+		local hit = glowPart({ Name = "Hit", Shape = Enum.PartType.Ball, Size = Vector3.one * 7, Transparency = 1 })
+		local beam = glowPart({ Name = "Beacon", Size = Vector3.new(1, 60, 1), Color = Config.Tutorial.Gold, Material = Enum.Material.Neon, Transparency = 0.65, CanQuery = false })
+		make("ParticleEmitter", { Color = ColorSequence.new(Config.Tutorial.Gold), Rate = 25, Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(0, 2), Size = NumberSequence.new(0.6, 0), LightEmission = 1 }, hit)
+		local click = make("ClickDetector", { MaxActivationDistance = Config.Chase.TapRange }, hit)
+		click.MouseClick:Connect(function()
+			ui.actionRemote:FireServer("CatchDuck")
+		end)
+		duck.Parent = workspace
+		local connection
+		connection = RunService.RenderStepped:Connect(function()
+			if not marker.Parent then
+				connection:Disconnect()
+				duck:Destroy()
+				return
+			end
+			local from, to = marker:GetAttribute("From"), marker:GetAttribute("To")
+			local alpha = math.clamp((workspace:GetServerTimeNow() - marker:GetAttribute("Start")) / marker:GetAttribute("Seconds"), 0, 1)
+			local at = from:Lerp(to, alpha)
+			local heading = to - from
+			local turn = CFrame.Angles(0, if heading.Magnitude > 0.1 then yawOf(heading) else 0, 0)
+			local hop = math.abs(math.sin(os.clock() * 9)) * 1.1
+			-- the model faces -Z at yaw 0, like the follower ducks
+			duck:PivotTo(CFrame.new(at + Vector3.new(0, hop, 0)) * turn * home)
+			hit.Position = at + Vector3.new(0, 2, 0)
+			beam.Position = at + Vector3.new(0, 34, 0)
+		end)
+	end
+	world.ChildAdded:Connect(function(child)
+		if child.Name == "GoldenChase" then
+			chase(child)
+		end
+	end)
+	if world:FindFirstChild("GoldenChase") then
+		chase(world.GoldenChase)
+	end
+
 	-- ---------- crystals ----------
 	world:WaitForChild("CrystalOrbs").ChildAdded:Connect(function(orb)
 		task.defer(function()
@@ -383,7 +440,7 @@ return function(ui)
 		if kind ~= "Crystal" then
 			return
 		end
-		ui.play("Gift")
+		ui.play("Crystal")
 		ui.float("CRYSTAL BURST!", Color3.fromRGB(150, 240, 255))
 		for _, model in world.Crystals:GetChildren() do
 			if model:GetAttribute("Node") == number then

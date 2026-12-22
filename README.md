@@ -9,7 +9,7 @@ and will not run on its own.
 | Folder | Contents |
 | --- | --- |
 | `ReplicatedStorage/` | `GameConfig` (every tunable number) and `DuckBuilder` (duck accessories) |
-| `ServerScriptService/` | Core loop, saving, shop, progression, rewards, island crystals |
+| `ServerScriptService/` | Core loop, saving, shop, progression, rewards, island crystals, hub features (fusion, boosts, Golden Duck, tutorial) |
 | `StarterGui/HUD/` | HUD, panels, icons, world effects and duck animation |
 
 File names follow the Rojo convention: `.server.luau` is a Script, `.client.luau` a

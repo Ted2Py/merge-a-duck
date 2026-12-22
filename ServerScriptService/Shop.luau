@@ -55,6 +55,8 @@ function Shop.prompt(player, key)
 		refuse("Sorry, this item isn't available in your region")
 	elseif item.Kind == "Pass" and Shop.has(player, key) then
 		refuse("You already own " .. item.Name)
+	elseif item.Once and (hooks.getSession(player) and hooks.getSession(player).data.starterPack) then
+		refuse("You already own " .. item.Name)
 	elseif item.Id <= 0 then
 		refuse("Coming soon - the shop isn't open yet")
 	elseif item.Kind == "Pass" then
@@ -68,6 +70,16 @@ local grants = {}
 function grants.CoinPack(data, item)
 	data.coins += item.Coins
 	return "+" .. item.Coins .. " coins"
+end
+function grants.StarterPack(data, item, player)
+	data.starterPack = true
+	data.coinBoostSeconds += item.CoinBoost
+	hooks.giveDuck(player, Config.MakeDuck(item.Tier, item.Island))
+	return "Starter pack: a " .. Config.Tiers[item.Tier].Name .. " duck and 2x coins!"
+end
+function grants.ServerLuck(_, _, player)
+	hooks.boost("Luck", player.DisplayName)
+	return "You boosted the whole server!"
 end
 function grants.LuckBoost(data, item)
 	data.luckSeconds += item.Duration -- buying again adds more time
@@ -93,7 +105,7 @@ local function processReceipt(receipt)
 	end
 	local data = session.data
 	if not table.find(data.receipts, receipt.PurchaseId) then
-		local message = grants[key](data, item)
+		local message = grants[key](data, item, player)
 		table.insert(data.receipts, receipt.PurchaseId)
 		while #data.receipts > Config.ReceiptHistory do
 			table.remove(data.receipts, 1)

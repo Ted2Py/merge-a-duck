@@ -39,10 +39,23 @@ for name, info in Config.Sounds do
 	wire.Parent = audio
 	sounds[name] = audio
 end
+local muted = false -- the speaker button silences everything
 local function play(name)
 	local audio = sounds[name]
+	if muted or Config.Sounds[name].Id == 0 then
+		return
+	end
 	audio.TimePosition = 0
 	audio:Play()
+end
+-- orbs picked up in quick succession climb in pitch
+local streak, lastOrb = 0, 0
+local function orbSound()
+	local pitch = Config.OrbPitch
+	streak = if os.clock() - lastOrb <= pitch.Reset then streak + 1 else 0
+	lastOrb = os.clock()
+	sounds.Collect.PlaybackSpeed = Config.Sounds.Collect.Speed + math.min(pitch.Max, streak * pitch.Step)
+	play("Collect")
 end
 
 local function make(className, properties, parent)
@@ -368,7 +381,7 @@ end
 
 feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _, mutation)
 	if kind == "Collect" then
-		play("Collect")
+		orbSound()
 		pop(carried)
 		float("+" .. amount, Color3.fromRGB(150, 210, 255))
 	elseif kind == "Sell" then
@@ -386,6 +399,9 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		local wait = if Config.IsShowcase(tier, mutation) then Config.Showcase.Seconds * Config.Showcase.Burst else Config.HatchSeconds
 		task.delay(wait, function()
 			play("Hatch")
+			if Config.IsShowcase(tier, mutation) then
+				play("Reveal")
+			end
 			local mutated = mutation and Config.Mutations[mutation]
 			if mutated then
 				float("x" .. mutated.Multiplier .. " " .. string.upper(mutated.Name) .. "!", mutated.Color)
@@ -400,12 +416,15 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		float("x" .. amount .. " coins", Color3.fromRGB(220, 150, 255))
 		float("+" .. text .. " GEMS", Color3.fromRGB(110, 235, 255))
 		showToast("REBIRTH! Everything now sells for x" .. amount, Color3.fromRGB(220, 150, 255))
-	elseif kind == "Merge" then
+	elseif kind == "Vortex" then
 		play("Merge")
+		pop(mergeButton)
+	elseif kind == "Merge" then
+		play("Hatch")
 		pop(mergeButton)
 		shake(mergeButton)
 		popModel(model)
-		float(if amount > 1 then amount .. " MERGES!" else "MERGED!", Config.Tiers[tier].Color)
+		float(Config.MergeFX.Text .. (if amount > 1 then "  x" .. amount else ""), Config.Tiers[tier].Color)
 		showToast("You made a " .. text .. " duck!", Config.Tiers[tier].Color)
 	elseif kind == "Code" then
 		play("Code")
@@ -420,7 +439,7 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 	elseif kind == "Error" then
 		play("Error")
 		-- the 4th argument names which button the error came from
-		local source = { BuyEgg = eggButton, Rebirth = rebirthButton, Merge = mergeButton, Codes = redeemButton, Shop = gui:FindFirstChild("Shop"), Gifts = gui:FindFirstChild("Gifts"), Quests = gui:FindFirstChild("Quests"), Daily = gui:FindFirstChild("Daily") }
+		local source = { BuyEgg = eggButton, Rebirth = rebirthButton, Merge = mergeButton, Codes = redeemButton, Shop = gui:FindFirstChild("Shop"), Fusion = gui:FindFirstChild("FusionWindow"), Totem = gui:FindFirstChild("TotemWindow"), Gifts = gui:FindFirstChild("Gifts"), Quests = gui:FindFirstChild("Quests"), Daily = gui:FindFirstChild("Daily") }
 		shake(source[tier] or eggButton)
 		if tier == "Codes" then
 			showCodeStatus(text, false)
@@ -436,6 +455,11 @@ ui = {
 	gui = gui, make = make, style = style, panel = panel, pop = pop, shake = shake,
 	float = float, showToast = showToast, play = play,
 	actionRemote = actionRemote, feedbackRemote = feedbackRemote,
+	orbSound = orbSound,
+	stack = {}, -- extra pills under the coin bar
+	setMuted = function(value)
+		muted = value
+	end,
 }
 ui.short = short
 
@@ -486,6 +510,7 @@ UIKit.kit(ui) -- popup building blocks, used by every panel
 require(gui:WaitForChild("ShopPanel"))(ui)
 require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, index, gifts, music
 require(gui:WaitForChild("RewardsPanel"))(ui) -- quests and daily rewards
+require(gui:WaitForChild("HubPanel"))(ui) -- fusion, boost totem, combo, tutorial
 require(gui:WaitForChild("WorldFX"))(ui) -- islands, bobbing, hatch animation
 -- Rebirth unlocks: the Travel menu, Auto-Hatch and Multi-Hatch
 do

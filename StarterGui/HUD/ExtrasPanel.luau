@@ -87,6 +87,17 @@ return function(ui)
 			goldenBanner.Position = UDim2.new(0.5, 0, 0, goldenSlot)
 			top += pill.Height + 4
 		end
+		for _, entry in ui.stack do
+			entry.frame.Size = UDim2.fromOffset(math.min(entry.width, size.X - 24), entry.height)
+			if entry.frame.Visible then
+				entry.frame.Position = UDim2.new(0.5, 0, 0, top)
+				top += entry.height + 4
+			end
+		end
+		-- upright phones have no room beside the menus: messages go under QUACK!
+		if portrait then
+			top = math.floor(Config.Frenzy.Portrait * size.Y) + 6
+		end
 		announceBanner.Position = UDim2.new(0.5, 0, 0, top)
 		announceBanner.Size = UDim2.fromScale(if portrait then 0.42 else 0.35, if portrait then 0.05 else 0.07)
 		local under = top + math.max(36, announceBanner.Size.Y.Scale * size.Y) + 2
@@ -291,7 +302,7 @@ return function(ui)
 				known[tonumber(value)] = true
 			end
 		end
-		local odds = Config.EggOdds((player:GetAttribute("LuckSeconds") or 0) > 0, nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
+		local odds = Config.EggOdds(Config.IsLucky(player), nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
 		local found = string.split(player:GetAttribute("Mutations") or "", ",")
 		for index, card in cards do
 			for number, badge in card.badges do
@@ -651,13 +662,17 @@ return function(ui)
 		ui.pop(mute)
 		ui.play("Collect")
 		muted = not muted
+		ui.setMuted(muted)
 		music.Volume = if muted then 0 else Config.Music.Volume
+		if not muted then
+			ui.play("Collect")
+		end
 		Icons.draw(if muted then "SoundOff" else "SoundOn", speaker)
 	end)
 
 	-- ---------- updates ----------
 	player.AttributeChanged:Connect(function(name)
-		if name == "Discovered" or name == "LuckSeconds" or name == "Mutations" or name == "Rebirths" or name == "LuckBonus" then
+		if name == "Discovered" or name == "LuckSeconds" or name == "BoostTick" or name == "Mutations" or name == "Rebirths" or name == "LuckBonus" then
 			refreshIndex()
 		elseif name == "GiftsClaimed" then
 			refreshGifts()

@@ -256,6 +256,7 @@ function Progression.recordScore(userId, data)
 	local scores = {
 		[Config.Leaderboard.GlobalCoinsStore] = math.floor(data.coins),
 		[Config.Leaderboard.GlobalRebirthsStore] = data.rebirths,
+		[Config.Leaderboard.GlobalIndexStore] = #data.dex,
 	}
 	for name, value in scores do
 		local id = name .. userId
@@ -272,13 +273,73 @@ function Progression.recordScore(userId, data)
 	end
 end
 
+local BOARDS = {
+	Coins = { store = "GlobalCoinsStore", value = function(data) return data.coins end },
+	Rebirths = { store = "GlobalRebirthsStore", value = function(data) return data.rebirths end },
+	Index = { store = "GlobalIndexStore", value = function(data) return #data.dex end },
+}
+local allTime = {} -- [board] = { { userId, name, value } }
+local names = {} -- [userId] = name
+
+-- All-time top scores. If the read fails (Studio without API access), the
+-- boards simply show the players in this server.
+local function readAllTime()
+	for field, board in BOARDS do
+		local ok, problem = pcall(function()
+			local pages = DataStoreService:GetOrderedDataStore(Config.Leaderboard[board.store]):GetSortedAsync(false, Config.Leaderboard.Rows)
+			local list = {}
+			for _, entry in pages:GetCurrentPage() do
+				local userId = tonumber(string.match(entry.key, "%d+"))
+				if userId then
+					if not names[userId] then
+						local found, name = pcall(Players.GetNameFromUserIdAsync, Players, userId)
+						names[userId] = if found then name else "Player"
+					end
+					table.insert(list, { userId = userId, name = names[userId], value = entry.value })
+				end
+			end
+			allTime[field] = list
+		end)
+		if not ok then
+			warn("[Leaderboard] " .. tostring(problem))
+		end
+	end
+end
+
+-- the third board is a copy of the Rebirths one, standing between the other two
+local function buildIndexBoard()
+	local boards = workspace.World.Boards
+	if boards:FindFirstChild("Index") then
+		return
+	end
+	local board = boards.Rebirths:Clone()
+	board.Name = "Index"
+	local screen = board.Screen
+	local spot = Config.Leaderboard.IndexBoard + Vector3.new(0, screen.Position.Y, 0)
+	local target = CFrame.lookAt(spot, spot + Vector3.zAxis)
+	local from = screen.CFrame
+	for _, item in board:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.CFrame = target * from:ToObjectSpace(item.CFrame)
+		end
+	end
+	screen.Gui.Title.Text = "TOP INDEX"
+	board.Parent = boards
+end
+
 local function updateBoards()
-	for _, field in { "Coins", "Rebirths" } do
-		local ranked = {}
+	for field, board in BOARDS do
+		local ranked, here = {}, {}
 		for _, player in Players:GetPlayers() do
 			local session = hooks.getSession(player)
 			if session then
-				table.insert(ranked, { name = player.DisplayName, value = if field == "Coins" then session.data.coins else session.data.rebirths })
+				here[player.UserId] = true
+				table.insert(ranked, { name = player.DisplayName, value = board.value(session.data) })
+			end
+		end
+		for _, entry in allTime[field] or {} do
+			if not here[entry.userId] then
+				table.insert(ranked, entry)
 			end
 		end
 		table.sort(ranked, function(a, b)
@@ -316,6 +377,13 @@ end
 function Progression.init(newHooks)
 	hooks = newHooks
 	ReplicatedStorage:SetAttribute("GoldenEndsAt", 0)
+	buildIndexBoard()
+	task.spawn(function()
+		while true do
+			readAllTime()
+			task.wait(Config.Leaderboard.GlobalRefresh)
+		end
+	end)
 	task.spawn(function()
 		while true do
 			updateBoards()

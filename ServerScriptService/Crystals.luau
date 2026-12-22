@@ -224,6 +224,17 @@ function Crystals.touchCoin(player, session, root, golden)
 	return true
 end
 
+-- a shower of this player's own orbs around a spot (the Golden Duck)
+function Crystals.burst(player, position, count, value)
+	local settings = Config.MegaCoin
+	for _ = 1, count do
+		local angle = random:NextNumber(0, math.pi * 2)
+		local reach = random:NextNumber(2, settings.Scatter)
+		local spot = position + Vector3.new(math.cos(angle) * reach, Config.Orbs.Size / 2, math.sin(angle) * reach)
+		burstOrb(player, position + Vector3.new(0, 3, 0), spot, Color3.fromRGB(255, 205, 40), value, Config.Crystals.PickupDelay, settings.OrbLifetime)
+	end
+end
+
 -- This player's crystal orbs within reach
 function Crystals.orbsFor(player)
 	local mine = {}

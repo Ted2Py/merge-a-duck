@@ -1,7 +1,7 @@
 -- Every tunable gameplay number lives here (CLAUDE.md rule 1).
 local GameConfig = {}
 
-GameConfig.StartingCoins = 30
+GameConfig.StartingCoins = 50 -- enough for the first egg straight away
 GameConfig.StarterDuckTier = 1
 
 -- Eggs: price = BaseCost * CostGrowth ^ (eggs bought since the last rebirth), rounded
@@ -140,6 +140,81 @@ GameConfig.EggLooks = {
 	Cloud = { Shell = Color3.fromRGB(250, 246, 235), Feather = Color3.fromRGB(255, 255, 255), Tip = Color3.fromRGB(255, 232, 160), Halo = Color3.fromRGB(255, 205, 50) },
 }
 
+-- ============ PASS 14: HUB, EVENTS, ONBOARDING ============
+GameConfig.HubReach = 12 -- extra studs the server allows beyond a monument's prompt
+GameConfig.MergeFX = {
+	Seconds = 0.75, -- the vortex, before the new duck appears
+	Turns = 1.5,
+	Lift = 3, -- studs the ducks rise while they swirl in
+	Text = "+POWER!",
+	RingSize = 16, -- shockwave diameter
+}
+-- 5 ducks of one rarity and finish make 1 of the next finish (Golden, Shiny, Rainbow)
+GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-14, 0, -20), PromptDistance = 12 }
+GameConfig.Boost = {
+	Gems = 3,
+	Seconds = 5 * 60,
+	Cooldown = 2,
+	Position = Vector3.new(14, 0, -20),
+	PromptDistance = 12,
+	Multiplier = 2,
+	Kinds = {
+		Luck = { Name = "2x LUCK", Color = Color3.fromRGB(80, 235, 140) },
+		Coins = { Name = "2x COINS", Color = Color3.fromRGB(255, 205, 60) },
+	},
+}
+GameConfig.Chase = {
+	EveryMin = 3 * 60,
+	EveryMax = 4 * 60,
+	Lifetime = 60, -- the duck leaves if nobody catches it
+	Speed = 15,
+	DashSpeed = 28, -- after being hit
+	MinRadius = 8, -- runs around the hub between these distances from the middle
+	MaxRadius = 34,
+	MinRun = 18,
+	Height = 3.4, -- studs
+	Hits = 3,
+	HitGap = 0.8, -- seconds between counted hits
+	TouchRadius = 5,
+	TapRange = 60,
+	Orbs = 14,
+	MinOrbValue = 30,
+	ValueTimes = 3, -- orb value = best unlocked island's crystal value x this
+	GemChance = 0.10,
+}
+-- collecting, crystals and quacking build a sell bonus that fades when idle
+GameConfig.Combo = {
+	Max = 1.5,
+	Show = 1.1, -- the badge appears from here
+	PerOrb = 0.01,
+	PerCrystal = 0.06,
+	PerQuack = 0.004,
+	IdleSeconds = 4,
+	DecayPerSecond = 0.04,
+}
+GameConfig.Tutorial = {
+	Steps = {
+		{ Key = "Egg", Text = "Buy an Egg", Hint = "Tap BUY EGG" },
+		{ Key = "Collect", Text = "Collect Coin Orbs", Hint = "Walk over the orbs on your plot" },
+		{ Key = "Merge", Text = "Merge 3 Ducks", Hint = "Get 3 alike, then tap MERGE" },
+		{ Key = "Frenzy", Text = "Activate QUACK! Frenzy", Hint = "Keep tapping QUACK!" },
+		{ Key = "Explore", Text = "Crystal or Rebirth menu", Hint = "Touch a crystal or tap REBIRTH" },
+	},
+	Reward = { Coins = 750, Tier = 3 },
+	Gold = Color3.fromRGB(255, 200, 40),
+}
+
+-- true while a server-wide boost from the Totem is running
+function GameConfig.ServerBoost(kind)
+	local ends = game:GetService("ReplicatedStorage"):GetAttribute("Boost" .. kind .. "EndsAt")
+	return (ends or 0) > workspace:GetServerTimeNow()
+end
+
+-- 2x egg luck: the player's own boost or the server's
+function GameConfig.IsLucky(player)
+	return (player:GetAttribute("LuckSeconds") or 0) > 0 or GameConfig.ServerBoost("Luck")
+end
+
 -- ============ EVENTS AND RETENTION ============
 GameConfig.GoldenEvent = {
 	Every = 10 * 60, -- seconds between event starts
@@ -232,6 +307,9 @@ GameConfig.Leaderboard = {
 	-- all-time scores, written when a player saves
 	GlobalCoinsStore = "DuckSimTopCoins_v1",
 	GlobalRebirthsStore = "DuckSimTopRebirths_v1",
+	GlobalIndexStore = "DuckSimTopIndex_v1",
+	GlobalRefresh = 90, -- seconds between all-time reads
+	IndexBoard = Vector3.new(0, 0, -6), -- the third board, between the other two
 }
 
 -- ============ QUESTS ============
@@ -365,6 +443,11 @@ GameConfig.Shop = {
 		Name = "Small Coin Pack", Coins = 500 },
 	LuckBoost = { Kind = "Product", Id = 3749740631, Price = 49, Order = 4, PaidRandom = true,
 		Name = "2x Luck Boost", Duration = 15 * 60, Multiplier = 2, MinTier = 3 },
+	-- create these two Developer Products, then paste their ids
+	StarterPack = { Kind = "Product", Id = 0, Price = 39, Order = 5, PaidRandom = true,
+		Name = "Starter Duck Pack", Once = true, Tier = 3, Island = 1, CoinBoost = 15 * 60, Multiplier = 2 },
+	ServerLuck = { Kind = "Product", Id = 0, Price = 59, Order = 6, PaidRandom = true,
+		Name = "Server 2x Luck" },
 }
 GameConfig.ShopCooldown = 1
 GameConfig.ReceiptHistory = 100 -- purchase ids remembered per player
@@ -444,20 +527,25 @@ GameConfig.Data = {
 
 -- Creator Store audio (free). Swap IDs here.
 GameConfig.Sounds = {
+	-- an Id of 0 is simply silent
 	Collect = { Id = 4612375802, Volume = 0.35, Speed = 1.2 },
 	Sell = { Id = 90531793028786, Volume = 0.7, Speed = 1 },
 	Purchase = { Id = 90531793028786, Volume = 0.8, Speed = 1.4 },
-	Hatch = { Id = 134383970285022, Volume = 0.8, Speed = 1 },
-	Merge = { Id = 4612375802, Volume = 0.8, Speed = 0.7 },
+	Hatch = { Id = 106984966606682, Volume = 0.8, Speed = 1 }, -- hatch pop
+	Reveal = { Id = 85343009717356, Volume = 0.7, Speed = 1 }, -- rare duck chime
+	Merge = { Id = 9120009750, Volume = 0.6, Speed = 1.4 }, -- whoosh and boom
+	Crystal = { Id = 139826391278483, Volume = 0.6, Speed = 1.1 },
 	Code = { Id = 90531793028786, Volume = 0.7, Speed = 1.2 },
-	Rebirth = { Id = 1169806635, Volume = 0.8, Speed = 0.7 },
+	Rebirth = { Id = 124020670395643, Volume = 0.8, Speed = 1 }, -- fanfare
 	Error = { Id = 134383970285022, Volume = 0.5, Speed = 0.55 },
-	Crack = { Id = 4612375802, Volume = 0.6, Speed = 0.5 },
+	Crack = { Id = 9113959343, Volume = 0.8, Speed = 1 }, -- egg shell
 	Unlock = { Id = 1169806635, Volume = 0.9, Speed = 1.1 },
 	Announce = { Id = 90531793028786, Volume = 0.8, Speed = 0.85 },
 	Gift = { Id = 90531793028786, Volume = 0.7, Speed = 1.6 },
-	Quack = { Id = 4612375802, Volume = 0.45, Speed = 0.65 },
+	Quack = { Id = 9068554227, Volume = 0.5, Speed = 1 },
 }
+-- each orb picked up in a row plays a little higher
+GameConfig.OrbPitch = { Step = 0.06, Max = 1.1, Reset = 1.2 }
 
 function GameConfig.EggCost(eggsBought)
 	return math.floor(GameConfig.Egg.BaseCost * GameConfig.Egg.CostGrowth ^ eggsBought + 0.5)

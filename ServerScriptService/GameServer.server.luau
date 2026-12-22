@@ -10,6 +10,7 @@ local Shop = require(ServerScriptService.Shop)
 local Progression = require(ServerScriptService.Progression)
 local Rewards = require(ServerScriptService.Rewards)
 local Crystals = require(ServerScriptService.Crystals)
+local Hub = require(ServerScriptService.HubFeatures)
 local AnalyticsService = game:GetService("AnalyticsService")
 
 local world = workspace:WaitForChild("World")
@@ -483,6 +484,7 @@ local function publish(player)
 	player:SetAttribute("Follow", data.follow)
 	player:SetAttribute("Multi", math.min(session.multi or 1, Config.MaxHatch(data.rebirths)))
 	refreshFollower(player, session)
+	Hub.publish(player, session)
 	for _, island in Config.Islands do
 		player:SetAttribute(island.Key .. "EggCost", Config.IslandEggCost(island, data.islandEggs[island.Key] or 0))
 	end
@@ -550,7 +552,7 @@ local function buyEgg(player, originIndex)
 		else
 			data.eggsBought += 1
 		end
-		local tier = rollTier(data.luckSeconds > 0, island and island.Odds, data.rebirths, Config.LuckBonus(data))
+		local tier = rollTier(data.luckSeconds > 0 or Config.ServerBoost("Luck"), island and island.Odds, data.rebirths, Config.LuckBonus(data))
 		local mutation = rollMutation(island and island.MutationBoost)
 		local duck = Config.MakeDuck(tier, if island then originIndex else 0, mutation)
 		table.insert(data.ducks, duck)
@@ -569,6 +571,7 @@ local function buyEgg(player, originIndex)
 		return
 	end
 	publish(player)
+	Hub.tutorial(player, "Egg")
 	-- rarest last, so its message is the one left on screen
 	table.sort(hatched, function(a, b)
 		return a.tier * 10 + a.mutation < b.tier * 10 + b.mutation
@@ -650,7 +653,7 @@ end
 
 -- Turns 3 ducks of one tier into 1 of the next. Plain ducks are used before
 -- mutated ones, and the new duck keeps the best mutation of the three.
-local function mergeOnce(data, tier)
+local function mergeOnce(data, tier, slotsUsed)
 	local matching = {}
 	for index, duck in data.ducks do
 		if Config.DuckTier(duck) == tier then
@@ -675,8 +678,10 @@ local function mergeOnce(data, tier)
 	end)
 	for _, index in used do
 		table.remove(data.ducks, index)
+		table.remove(slotsUsed, index)
 	end
 	table.insert(data.ducks, Config.MakeDuck(tier + 1, origin, mutation))
+	table.insert(slotsUsed, false) -- new ducks have no model to pull in
 	return tier + 1, mutation
 end
 
@@ -695,15 +700,41 @@ local function merge(player, everything)
 		return
 	end
 	local made, newTier, mutation = 0, 0, 0
+	-- follows which plot models get used up, for the vortex
+	local left = {}
+	for slot in data.ducks do
+		left[slot] = slot
+	end
+	local before = #left
 	repeat
-		newTier, mutation = mergeOnce(data, tier)
+		newTier, mutation = mergeOnce(data, tier, left)
 		made += 1
 		tier = mergeableTier(data)
 	until not everything or tier == 0
-	local newest = respawnDucks(session)
+	local kept = {}
+	for _, slot in left do
+		if slot then
+			kept[slot] = true
+		end
+	end
+	local used = {}
+	for slot = 1, before do
+		if not kept[slot] then
+			table.insert(used, slot)
+		end
+	end
 	Rewards.progress(player, "Merge", made)
 	publish(player)
-	feedbackRemote:FireClient(player, "Merge", made, Config.DuckName(newTier, mutation), newTier, newest)
+	Hub.tutorial(player, "Merge")
+	-- the old ducks swirl together first, then the new one appears
+	feedbackRemote:FireClient(player, "Vortex", 0, "", used)
+	task.delay(Config.MergeFX.Seconds, function()
+		if sessions[player] ~= session then
+			return
+		end
+		local newest = respawnDucks(session)
+		feedbackRemote:FireClient(player, "Merge", made, Config.DuckName(newTier, mutation), newTier, newest)
+	end)
 end
 
 local function redeem(player, text)
@@ -768,6 +799,7 @@ local function quack(player)
 		return
 	end
 	session.lastQuack = os.clock()
+	Hub.combo(session, Config.Combo.PerQuack)
 	session.frenzy = (session.frenzy or 0) + frenzy.PerPress
 	if session.frenzy >= 100 then
 		session.frenzy = 0
@@ -778,12 +810,15 @@ local function quack(player)
 			duck.nextDrop = math.min(duck.nextDrop, os.clock() + Config.Tiers[duck.tier].DropInterval / frenzy.DropSpeed)
 		end
 		feedbackRemote:FireClient(player, "Frenzy", frenzy.Seconds)
+		Hub.tutorial(player, "Frenzy")
 	end
 	player:SetAttribute("Frenzy", session.frenzy)
 end
 
 actionRemote.OnServerEvent:Connect(function(player, action, argument)
-	if action == "Quack" then
+	if Hub.action(player, action, argument) then
+		return
+	elseif action == "Quack" then
 		quack(player)
 	elseif action == "BuyBag" then
 		Progression.buyBag(player)
@@ -943,7 +978,33 @@ Rewards.init({
 	end,
 })
 
+Hub.init({
+	getSession = function(player)
+		return sessions[player]
+	end,
+	publish = publish,
+	spawnDuck = spawnDuck,
+	respawnDucks = respawnDucks,
+	maxSlots = Config.MaxDucks,
+	burstOrbs = Crystals.burst,
+	announce = Progression.announce,
+	feedback = function(player, ...)
+		feedbackRemote:FireClient(player, ...)
+	end,
+	broadcast = function(...)
+		feedbackRemote:FireAllClients(...)
+	end,
+})
+
 Shop.init({
+	boost = Hub.startBoost,
+	giveDuck = function(player, duck)
+		local session = sessions[player]
+		table.insert(session.data.ducks, duck)
+		if #session.data.ducks <= #slots then
+			spawnDuck(session, #session.data.ducks, duck)
+		end
+	end,
 	getSession = function(player)
 		return sessions[player]
 	end,
@@ -1137,6 +1198,11 @@ while true do
 			data.luckSeconds = math.max(0, data.luckSeconds - elapsed)
 			player:SetAttribute("LuckSeconds", math.ceil(data.luckSeconds))
 		end
+		if data.coinBoostSeconds > 0 then
+			data.coinBoostSeconds = math.max(0, data.coinBoostSeconds - elapsed)
+			player:SetAttribute("CoinBoostSeconds", math.ceil(data.coinBoostSeconds))
+		end
+		Hub.tick(player, session, elapsed)
 
 		-- Auto-Collect pass: pull orbs from your own plot into the bag
 		local magnet
@@ -1160,6 +1226,7 @@ while true do
 			if #pulled > 0 then
 				Rewards.progress(player, "Collect", #pulled)
 				publish(player)
+				Hub.tutorial(player, "Collect")
 				feedbackRemote:FireClient(player, "Magnet", #pulled, "", pulled)
 			end
 		end
@@ -1183,6 +1250,8 @@ while true do
 			feedbackRemote:FireClient(player, "Crystal", burst)
 			Rewards.progress(player, "Crystal", 1)
 			publish(player)
+			Hub.combo(session, Config.Combo.PerCrystal)
+			Hub.tutorial(player, "Explore")
 		end
 
 		if Crystals.touchCoin(player, session, root, Progression.orbMultiplier()) then
@@ -1215,6 +1284,8 @@ while true do
 		if picked > 0 then
 			Rewards.progress(player, "Collect", picked)
 			publish(player)
+			Hub.combo(session, picked * Config.Combo.PerOrb)
+			Hub.tutorial(player, "Collect")
 			feedbackRemote:FireClient(player, "Collect", picked)
 		end
 
@@ -1223,7 +1294,9 @@ while true do
 			and flatDistance(sellPad.Position, root.Position) <= SELL_RADIUS
 		then
 			session.lastSell = now
-			local bonus = if Shop.has(player, "DoubleCoins") then Config.Shop.DoubleCoins.Multiplier else 1
+			local bonus = (if Shop.has(player, "DoubleCoins") then Config.Shop.DoubleCoins.Multiplier else 1)
+				* (if data.coinBoostSeconds > 0 or Config.ServerBoost("Coins") then Config.Boost.Multiplier else 1)
+				* (session.combo or 1)
 			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * Config.CoinBonus(session.data) * bonus + 0.5)
 			session.data.coins += earned
 			session.carried = 0

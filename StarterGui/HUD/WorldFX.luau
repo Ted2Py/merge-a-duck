@@ -42,7 +42,7 @@ return function(ui)
 
 	local function refreshIslands()
 		local rebirths = player:GetAttribute("Rebirths")
-		local lucky = (player:GetAttribute("LuckSeconds") or 0) > 0
+		local lucky = Config.IsLucky(player)
 		for index, island in Config.Islands do
 			local cost = player:GetAttribute(island.Key .. "EggCost") or island.EggCost
 			boards[index].set(
@@ -199,6 +199,47 @@ return function(ui)
 		trail.Segments = 1
 		local target = Instance.new("Attachment")
 		local reached = false
+		local gold = Instance.new("Attachment")
+		local pointer = Instance.new("BillboardGui")
+		pointer.Size = UDim2.fromScale(guides.ArrowSize.X, guides.ArrowSize.Y)
+		pointer.StudsOffsetWorldSpace = Vector3.new(0, 7, 0)
+		pointer.AlwaysOnTop = true
+		pointer.ResetOnSpawn = false
+		local tip = Instance.new("TextLabel")
+		tip.Size = UDim2.fromScale(1, 1)
+		tip.BackgroundTransparency = 1
+		tip.Text = "▼"
+		tip:SetAttribute("Styled", true)
+		tip.Parent = pointer
+		ui.style(tip, 100)
+		tip.TextColor3 = Config.Tutorial.Gold
+
+		-- where the current tutorial step happens in the world (nil = a button)
+		local function goal(root, floor)
+			if not player:GetAttribute("Tutorial") then
+				return nil
+			end
+			local done = string.split(player:GetAttribute("TutorialDone") or "", ",")
+			for _, step in Config.Tutorial.Steps do
+				if not table.find(done, step.Key) then
+					if step.Key == "Collect" and floor then
+						return floor.Position + Vector3.new(0, floor.Size.Y / 2 + 0.3, 0)
+					elseif step.Key == "Explore" then
+						local best
+						local crystals = world:FindFirstChild("Crystals")
+						for _, model in crystals and crystals:GetChildren() or {} do
+							local main = model.PrimaryPart
+							if main and string.find(model.Name, Config.Meadow.Key) and (not best or (main.Position - root.Position).Magnitude < (best - root.Position).Magnitude) then
+								best = main.Position
+							end
+						end
+						return best
+					end
+					return nil
+				end
+			end
+			return nil
+		end
 
 		RunService.RenderStepped:Connect(function()
 			local show = (player:GetAttribute("Rebirths") or 0) < guides.HideAfterRebirths
@@ -212,7 +253,18 @@ return function(ui)
 			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			local plot = index and world.Plots:FindFirstChild("Plot" .. index)
 			local floor = plot and plot:FindFirstChild("Floor")
-			if show and not reached and root and floor then
+			local step = root and goal(root, floor)
+			pointer.Enabled = step ~= nil
+			trail.Color = ColorSequence.new(if player:GetAttribute("Tutorial") then Config.Tutorial.Gold else Color3.fromRGB(120, 255, 140))
+			if step then
+				gold.Parent = workspace.Terrain
+				gold.WorldPosition = step
+				pointer.Adornee = gold
+				pointer.Parent = gui.Parent
+				pointer.StudsOffsetWorldSpace = Vector3.new(0, 7 + bob, 0)
+				trail.Attachment0, trail.Attachment1 = root:FindFirstChild("RootAttachment"), gold
+				trail.Parent = folder
+			elseif show and not player:GetAttribute("Tutorial") and not reached and root and floor then
 				target.Parent = floor
 				target.Position = Vector3.new(0, floor.Size.Y / 2 + 0.3, 0) -- centre of the plot
 				local start = root:FindFirstChild("RootAttachment")
@@ -395,7 +447,7 @@ return function(ui)
 				if not opened then
 					opened = true
 					egg.Transparency = 1
-					ui.play("Unlock")
+					ui.play("Reveal")
 					for _, confetti in { color, Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 230, 60), Color3.fromRGB(255, 110, 190) } do
 						burst(at, confetti, 25, 0.45)
 					end
@@ -437,9 +489,71 @@ return function(ui)
 		end)
 	end
 
+	-- ---------- merge vortex and shockwave ----------
+	local function vortex(slots)
+		local plot = world.Plots:FindFirstChild("Plot" .. (player:GetAttribute("PlotIndex") or 0))
+		local ducks = plot and plot:FindFirstChild("Ducks")
+		if not ducks then
+			return
+		end
+		local ghosts, centre = {}, Vector3.zero
+		for _, model in ducks:GetChildren() do
+			if table.find(slots, model:GetAttribute("Slot")) then
+				local ghost = model:Clone()
+				ghost.Name = "MergeGhost"
+				ghost.Parent = workspace
+				reveal(model) -- the real one stays hidden until the server replaces it
+				local at = ghost:GetPivot().Position
+				table.insert(ghosts, { model = ghost, from = at, turn = ghost:GetPivot().Rotation, scale = ghost:GetScale() })
+				centre += at
+			end
+		end
+		if #ghosts == 0 then
+			return
+		end
+		local settings = Config.MergeFX
+		centre = centre / #ghosts + Vector3.new(0, settings.Lift, 0)
+		local glow = localPart({ Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = Config.Tutorial.Gold, Position = centre, Size = Vector3.one })
+		local started = os.clock()
+		while os.clock() - started < settings.Seconds do
+			local alpha = (os.clock() - started) / settings.Seconds
+			local pull = alpha * alpha
+			for _, ghost in ghosts do
+				local offset = CFrame.Angles(0, alpha * settings.Turns * math.pi * 2, 0) * (ghost.from - centre)
+				ghost.model:PivotTo(CFrame.new(centre + offset * (1 - pull)) * CFrame.Angles(0, alpha * 12, 0) * ghost.turn)
+				ghost.model:ScaleTo(ghost.scale * (1 - 0.7 * pull))
+			end
+			glow.Size = Vector3.one * (0.5 + 3.5 * pull)
+			glow.Transparency = 0.6 - 0.4 * pull
+			RunService.RenderStepped:Wait()
+		end
+		burst(centre, Config.Tutorial.Gold, 45, 0.9)
+		glow:Destroy()
+		for _, ghost in ghosts do
+			ghost.model:Destroy()
+		end
+	end
+	local function shockwave(model, color)
+		if not model or not model.Parent then
+			return
+		end
+		local box, size = model:GetBoundingBox()
+		local ring = localPart({ Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Color = color, Transparency = 0.25, Size = Vector3.new(0.25, 1, 1), CFrame = CFrame.new(box.Position - Vector3.new(0, size.Y / 2 - 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90)) })
+		local wide = Config.MergeFX.RingSize
+		TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = Vector3.new(0.25, wide, wide), Transparency = 1 }):Play()
+		task.delay(0.55, ring.Destroy, ring)
+		burst(box.Position, color, 25, 0.7)
+	end
+
 	ui.feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, extra, originIndex, mutation)
 		local mutated = mutation and Config.Mutations[mutation]
-		if kind == "Hatch" then
+		if kind == "Vortex" then
+			vortex(tier)
+		elseif kind == "Merge" then
+			shockwave(extra, Config.Tiers[tier].Color)
+		elseif kind == "Fused" then
+			shockwave(extra, mutated.Color)
+		elseif kind == "Hatch" then
 			local island = originIndex and Config.Islands[originIndex]
 			wobblePedestal(if island then islands[island.Key].IslandEgg else hubEgg)
 			if Config.IsShowcase(tier, mutation) then
