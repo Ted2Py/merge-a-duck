@@ -656,14 +656,16 @@ GameConfig.HudImageZoom = 1.5
 GameConfig.HudImages = {
 	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
-	-- Pass 13 art (icons_pass13/): paste ids after uploading
-	LuckBoost = "", SoundOn = "", SoundOff = "",
+	LuckBoost = "rbxassetid://110344190270629", SoundOn = "rbxassetid://130861398516661", SoundOff = "rbxassetid://115408690706100",
 
 }
 
 -- The picture on the BUY EGG button, by island. Paste an uploaded id to give an
 -- island its own egg; while empty, HudImages.Egg is tinted with the island colour.
-GameConfig.EggImages = { Meadow = "", Volcano = "", Frozen = "", Galaxy = "", Jungle = "", Cloud = "" }
+GameConfig.EggImages = {
+	Meadow = "rbxassetid://75618011866895", Volcano = "rbxassetid://103906010077824", Frozen = "rbxassetid://109357795420317",
+	Galaxy = "rbxassetid://73712004000056", Jungle = "rbxassetid://77880235645102", Cloud = "rbxassetid://121006739274092",
+}
 
 -- where the middle of the BUY / MERGE / REBIRTH column sits (share of screen
 -- height); lower in portrait so the message banners fit above it
