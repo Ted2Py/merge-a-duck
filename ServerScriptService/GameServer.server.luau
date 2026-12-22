@@ -153,6 +153,8 @@ local function setSign(index, ownerName, rebirths)
 		board.MaxDistance = look.MaxDistance
 		board.AlwaysOnTop = look.OnTop
 		board.LightInfluence = 0 -- full brightness against sky and water
+		board.Brightness = 1
+		board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		local label = Instance.new("TextLabel")
 		label.Name = "Label"
 		label.AnchorPoint = Vector2.new(0.5, 0.5)

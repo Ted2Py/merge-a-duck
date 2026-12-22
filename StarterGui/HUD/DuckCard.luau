@@ -17,24 +17,49 @@ return function(ui)
 		return object
 	end
 
-	local card = plain("Frame", { Name = "DuckCard", Size = UDim2.fromOffset(look.Size.X, look.Size.Y), BackgroundColor3 = Config.SignPill.Color, BorderSizePixel = 0, Visible = false, ZIndex = 150 }, gui)
-	make("UICorner", { CornerRadius = UDim.new(0, 12) }, card)
-	local edge = make("UIStroke", { Name = "Border", Thickness = 2.5 }, card)
-	local function line(y, height, size, color)
-		return plain("TextLabel", { Position = UDim2.fromOffset(10, y), Size = UDim2.new(1, -20, 0, height), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextSize = size, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = color, ZIndex = 151 }, card)
+	local card = plain("Frame", { Name = "DuckCard", Size = UDim2.fromOffset(look.Width, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Config.SignPill.Color, BorderSizePixel = 0, Visible = false, ZIndex = 150 }, gui)
+	make("UICorner", { CornerRadius = UDim.new(0, 14) }, card)
+	local edge = make("UIStroke", { Name = "Border", Thickness = 3 }, card)
+	make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, card)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10) }, card)
+
+	-- a line that wraps and grows, so nothing is ever cut off
+	local function line(parent, order, size, color)
+		return plain("TextLabel", { LayoutOrder = order, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextSize = size, TextWrapped = true, TextColor3 = color, ZIndex = 151 }, parent)
 	end
-	local title = line(6, 22, 19, Color3.new(1, 1, 1))
-	local rarity = line(30, 17, 14, Color3.fromRGB(200, 205, 225))
-	local income = line(49, 22, 18, Color3.fromRGB(255, 220, 80))
-	local from = line(74, 16, 13, Color3.fromRGB(200, 205, 225))
-	local finish = line(91, 16, 13, Color3.fromRGB(200, 205, 225))
-	local wears = line(108, 16, 13, Color3.fromRGB(200, 205, 225))
+	local function box(order, color)
+		local frame = plain("Frame", { LayoutOrder = order, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 151 }, card)
+		make("UICorner", { CornerRadius = UDim.new(0, 9) }, frame)
+		make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, frame)
+		return frame
+	end
+	local title = line(card, 1, 20, Color3.new(1, 1, 1))
+	local tags = line(card, 2, 13, Color3.fromRGB(200, 205, 225))
+	local money = box(3, Color3.fromRGB(62, 50, 20))
+	local income = line(money, 1, 22, Color3.fromRGB(255, 220, 80))
+	local traits = line(card, 4, 14, Color3.fromRGB(225, 230, 245))
+	local from = line(card, 5, 12, Color3.fromRGB(160, 170, 195))
+	local merge = line(card, 6, 13, Color3.fromRGB(150, 255, 170))
 
 	local token = 0
 	function ui.hideDuckCard()
 		token += 1
 		card.Visible = false
 	end
+
+	-- beside the pointer, kept on screen whatever height the card came out
+	local anchorAt = Vector2.zero
+	local function settle()
+		local size = card.AbsoluteSize
+		local spot = anchorAt - gui.AbsolutePosition
+		local x = spot.X + 24
+		if x + size.X > gui.AbsoluteSize.X - 6 then
+			x = spot.X - size.X - 24
+		end
+		local y = math.clamp(spot.Y - size.Y / 2, 6, math.max(6, gui.AbsoluteSize.Y - size.Y - 6))
+		card.Position = UDim2.fromOffset(math.max(6, x), y)
+	end
+	card:GetPropertyChangedSignal("AbsoluteSize"):Connect(settle)
 
 	-- code: the saved duck number; at: screen point; owner: whose ducks
 	function ui.duckCard(code, at, owner, seconds)
@@ -49,13 +74,13 @@ return function(ui)
 		title.Text = Config.DuckName(tier, mutation) .. " Duck"
 		title.TextColor3 = color
 		edge.Color = color
-		rarity.Text = "Rarity: " .. info.Name
+		local tag = string.upper(info.Name) .. "   •   " .. (if mutated then string.upper(mutated.Name) .. " x" .. mutated.Multiplier else "NORMAL FINISH")
+		tags.Text = tag
 		-- what it earns, before passes and timed boosts
 		local each = Config.BaseSellValue * info.Multiplier * (if island then island.CoinMultiplier else 1) * (if mutated then mutated.Multiplier else 1)
 		local rate = each / info.DropInterval * Config.RebirthMultiplier(owner:GetAttribute("Rebirths") or 0) * (owner:GetAttribute("CoinBonus") or 1)
 		income.Text = (if rate < 100 then string.format("%.1f", rate) else Config.Short(rate)) .. " coins / sec"
-		from.Text = "From: " .. (if island then island.EggName .. "  (x" .. island.CoinMultiplier .. " coins)" else "Meadow Egg")
-		finish.Text = "Finish: " .. (if mutated then mutated.Name .. "  (x" .. mutated.Multiplier .. " coins)" else "Normal")
+		from.Text = if island then island.EggName .. "  •  x" .. island.CoinMultiplier .. " coins" else "Meadow Egg"
 		local items = table.clone(info.Accessories)
 		for _, item in island and island.Accessories or {} do
 			table.insert(items, item)
@@ -63,19 +88,16 @@ return function(ui)
 		for i, item in items do
 			items[i] = item:gsub("(%l)(%u)", "%1 %2")
 		end
-		wears.Text = "Traits: " .. (if #items > 0 then table.concat(items, ", ") else "none")
+		traits.Text = if #items > 0 then "✨ " .. table.concat(items, "  •  ") else ""
+		traits.Visible = #items > 0
+		local better = Config.Tiers[tier + 1]
+		merge.Visible = better ~= nil
+		merge.Text = if better then "Merge " .. Config.Merge.Required .. " → " .. better.Name else ""
 
-		-- beside the pointer, kept on screen
-		local spot = at - gui.AbsolutePosition
-		local x = spot.X + 24
-		if x + look.Size.X > gui.AbsoluteSize.X - 6 then
-			x = spot.X - look.Size.X - 24
-		end
-		local y = math.clamp(spot.Y - look.Size.Y / 2, 6, math.max(6, gui.AbsoluteSize.Y - look.Size.Y - 6))
-		card.Position = UDim2.fromOffset(math.max(6, x), y)
+		anchorAt = at
 		card.Visible = true
-		if seconds then
-			task.delay(seconds, function()
+		settle()
+		if seconds then			task.delay(seconds, function()
 				if mine == token then
 					card.Visible = false
 				end

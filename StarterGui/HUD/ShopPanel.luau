@@ -52,36 +52,32 @@ return function(ui)
 	local cards = {}
 	for key, item in Config.Shop do
 		local card, name, about, buy
-		if key == "LuckBoost" then
-			-- full width: its odds have to be readable next to the button
-			card = ui.card(list, 2, 204)
-			ui.chips(card, {
-				{ Icon = "Luck", Text = "x" .. item.Multiplier .. " luck", Color = Color3.fromRGB(60, 200, 110) },
-				{ Icon = "Egg", Text = "every egg", Color = Color3.fromRGB(50, 160, 255) },
-				{ Icon = "Gifts", Text = item.Duration // 60 .. " min", Color = Color3.fromRGB(240, 130, 40) },
-			}, UDim2.fromOffset(8, 52), UDim2.new(1, -16, 0, 56))
-			local holder = Icons.holder(card, UDim2.fromOffset(30, 30), UDim2.fromOffset(40, 40))
-			Icons.draw(ICONS[key], holder)
-			name = ui.label(card, UDim2.fromOffset(58, 8), UDim2.new(0.64, -60, 0, 26), 21, Enum.TextXAlignment.Left)
-			about = ui.label(card, UDim2.fromOffset(8, 112), UDim2.new(1, -16, 1, -116), 14, Enum.TextXAlignment.Left)
+		if key == "LuckBoost" or key == "StarterPack" then
+			-- full width, everything centred: title, picture chips, words, button
+			local starter = key == "StarterPack"
+			local tall, chipHeight = if starter then 224 else 228, if starter then 86 else 62
+			card = ui.card(list, if starter then 2 else 3, tall)
+			name = ui.label(card, UDim2.fromOffset(12, 10), UDim2.new(1, -24, 0, 26), 22)
+			local chips
+			if starter then
+				chips = {
+					{ Icon = "Duck", Duck = { Tier = item.Tier, Origin = item.Island }, Text = Config.Islands[item.Island].Key .. " " .. Config.Tiers[item.Tier].Name, Color = Config.Tiers[item.Tier].Color },
+					{ Icon = "CoinBoost", Text = item.CoinBoost // 60 .. " min 2x", Color = Color3.fromRGB(245, 190, 40) },
+				}
+			else
+				chips = {
+					{ Icon = "Luck", Text = "x" .. item.Multiplier .. " luck", Color = Color3.fromRGB(60, 200, 110) },
+					{ Icon = "Egg", Text = "every egg", Color = Color3.fromRGB(50, 160, 255) },
+					{ Icon = "Gifts", Text = item.Duration // 60 .. " min", Color = Color3.fromRGB(240, 130, 40) },
+				}
+			end
+			ui.chips(card, chips, UDim2.fromOffset(12, 44), UDim2.new(1, -24, 0, chipHeight))
+			about = ui.label(card, UDim2.fromOffset(12, 52 + chipHeight), UDim2.new(1, -24, 1, -(108 + chipHeight)), 15)
 			about.TextWrapped = true
-			about.TextYAlignment = Enum.TextYAlignment.Top
-			about.LineHeight = 1.1
-			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) }, about)
-			buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.34, -8, 0, 40), UDim2.new(0.66, 0, 0, 8), card)
+			buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.6, 0, 0, 38), UDim2.new(0.2, 0, 1, -48), card)
 			style(buy, 20)
 		else
-			local holder
-			card, name, about, buy, holder = tile(itemGrid, item.Order + 1, ICONS[key])
-			if key == "StarterPack" then
-				holder.Visible = false
-				local island = Config.Islands[item.Island]
-				ui.chips(card, {
-					{ Icon = "Duck", Text = Config.Tiers[item.Tier].Name, Color = Config.Tiers[item.Tier].Color },
-					{ Icon = "Egg" .. island.Key, Text = island.Key, Color = island.Color },
-					{ Icon = "CoinBoost", Text = item.CoinBoost // 60 .. "m 2x", Color = Color3.fromRGB(245, 190, 40) },
-				}, UDim2.fromOffset(4, 3), UDim2.new(1, -8, 0, 47))
-			end
+			card, name, about, buy = tile(itemGrid, item.Order + 1, ICONS[key])
 		end
 		name.Text = item.Name
 		cards[key] = { frame = card, about = about, buy = buy, price = item.Price }
@@ -105,7 +101,7 @@ return function(ui)
 	cards.AutoCollect.about.Text = "Orbs on your plot fly into your bag. Forever."
 	cards.CoinPack.about.Text = Config.Shop.CoinPack.Coins .. " coins right now."
 	local pack = Config.Shop.StarterPack
-	cards.StarterPack.about.Text = Config.Islands[pack.Island].Key .. " " .. Config.Tiers[pack.Tier].Name .. " duck + 2x Coins. One time only."
+	cards.StarterPack.about.Text = "A " .. Config.Islands[pack.Island].Key .. " " .. Config.Tiers[pack.Tier].Name .. " duck and 2x coins.\nOne time only."
 	cards.ServerLuck.about.Text = "2x luck for EVERYONE, " .. Config.Boost.Seconds // 60 .. " min."
 
 	local function describeBoost()
@@ -118,7 +114,7 @@ return function(ui)
 			table.insert(parts, Config.Tiers[index].Name .. " " .. percent(normal[index]) .. " → " .. percent(lucky[index]))
 		end
 		-- two tiers to a line, so it never breaks in the middle of one
-		local lines = { "Rare+ chances on the basic egg now:" }
+		local lines = { "Basic egg chances right now:" }
 		for index = 1, #parts, 2 do
 			table.insert(lines, parts[index] .. (if parts[index + 1] then "   ·   " .. parts[index + 1] else ""))
 		end

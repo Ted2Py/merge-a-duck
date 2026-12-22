@@ -488,10 +488,13 @@ function GameConfig.RewardChips(reward)
 	local function add(icon, text, color)
 		table.insert(chips, { Icon = icon, Text = text, Color = color })
 	end
+	-- duck rewards carry what to draw as a live 3D picture
 	if reward.Tier then
 		local mutation = GameConfig.Mutations[reward.Mutation or 0]
 		local tier = GameConfig.Tiers[reward.Tier]
-		add("Duck", (if mutation then mutation.Name .. " " else "") .. tier.Name, if mutation then mutation.Color else tier.Color)
+		local last = if reward.Skin then GameConfig.Skins[reward.Skin].Name else tier.Name
+		add("Duck", (if mutation then mutation.Name .. " " else "") .. last, if mutation then mutation.Color else tier.Color)
+		chips[#chips].Duck = { Tier = reward.Tier, Mutation = reward.Mutation, Skin = reward.Skin }
 	end
 	if reward.Egg then
 		local island = GameConfig.Islands[reward.Egg]
@@ -509,8 +512,9 @@ function GameConfig.RewardChips(reward)
 	if reward.CoinSeconds then
 		add("CoinBoost", reward.CoinSeconds // 60 .. "m 2x", Color3.fromRGB(245, 190, 40))
 	end
-	if reward.Skin then
+	if reward.Skin and not reward.Tier then
 		add("Duck", GameConfig.Skins[reward.Skin].Name .. " skin", GameConfig.Skins[reward.Skin].Color)
+		chips[#chips].Duck = { Tier = 1, Skin = reward.Skin }
 	end
 	return chips
 end
@@ -574,7 +578,7 @@ GameConfig.Nameplate = {
 	Neutral = Color3.fromRGB(150, 158, 176), -- borders of an empty plot
 	Empty = Color3.fromRGB(255, 255, 255),
 	Plaque = Color3.fromRGB(15, 23, 42), -- backing of the sign and nameplate
-	PlaqueTransparency = 0.05,
+	PlaqueTransparency = 0,
 	BillboardTrim = 2.5, -- edge of the floating pill, pixels
 	Trim = Color3.fromRGB(250, 195, 50), -- gold edge (Own colour on your plot)
 	TextEdge = 2, -- black outline on the wooden sign's text, pixels
@@ -587,7 +591,7 @@ GameConfig.Nameplate = {
 -- dark backing for the other floating signs, so sky and water never wash them out
 GameConfig.SignPill = {
 	Color = Color3.fromRGB(15, 23, 42),
-	Transparency = 0.05,
+	Transparency = 0,
 	Trim = Color3.fromRGB(250, 195, 50),
 	OpenTrim = Color3.fromRGB(60, 220, 120), -- an unlocked gate
 	Edge = 2.5, -- border, pixels
@@ -696,6 +700,9 @@ GameConfig.Orbs = {
 GameConfig.Sell = {
 	Cooldown = 0.5,
 }
+
+-- the "GIFT CLAIMED" card in the middle of the screen
+GameConfig.Celebrate = { Width = 340, Height = 178, Seconds = 3, Confetti = 34 }
 
 GameConfig.Merge = {
 	Required = 3, -- 3 ducks of one tier make 1 of the next
@@ -870,7 +877,7 @@ GameConfig.EggCard = {
 	Height = 5,
 	MaxDistance = 34,
 	Color = Color3.fromRGB(15, 23, 42),
-	Transparency = 0.05,
+	Transparency = 0,
 	Edge = 0.75, -- outline transparency
 }
 -- where the hatch button floats: this far in front of the egg, and this far up
@@ -934,6 +941,7 @@ GameConfig.Theme = {
 
 -- ============ POPUP WINDOWS ============
 GameConfig.Popup = {
+	ScrollGutter = 14, -- clear space right of every list, so the scrollbar hides nothing
 	Size = Vector2.new(0.6, 0.86), -- share of the screen
 	Min = Vector2.new(290, 230), -- pixels
 	Max = Vector2.new(480, 500),
@@ -1057,7 +1065,7 @@ GameConfig.MegaCoin = {
 -- ============ DUCK STAT CARD ============
 -- hover (mouse) or tap (touch) a duck on a plot or in the Index
 GameConfig.DuckCard = {
-	Size = Vector2.new(216, 128),
+	Width = 238, -- the card grows downwards to fit everything on it
 	Reach = 60, -- studs from the camera
 	Pick = 46, -- how close to the duck the pointer must be, pixels
 	TapSeconds = 4,

@@ -25,6 +25,7 @@ return function(ui)
 	local questDot, dailyDot = ui.dot(questsButton), ui.dot(dailyButton)
 
 	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local DuckView = require(script.Parent:WaitForChild("DuckView"))
 	local LEFT = Enum.TextXAlignment.Left
 	local YELLOW = Color3.fromRGB(255, 220, 90)
 
@@ -36,6 +37,8 @@ return function(ui)
 		local frame = ui.card(questsList, index, 66)
 		local icon = Icons.holder(frame, UDim2.fromOffset(28, 25), UDim2.fromOffset(34, 34))
 		Icons.draw("Quests", icon)
+		-- quests that pay a duck show that duck in place of the scroll
+		local art = { icon = icon }
 		local title = ui.label(frame, UDim2.fromOffset(52, 4), UDim2.new(0.68, -58, 0, 22), 19, LEFT)
 		local reward = ui.label(frame, UDim2.fromOffset(52, 27), UDim2.new(0.68, -58, 0, 17), 15, LEFT)
 		reward.TextColor3 = YELLOW
@@ -45,7 +48,7 @@ return function(ui)
 			ui.pop(claim)
 			ui.actionRemote:FireServer("ClaimQuest", index)
 		end)
-		rows[index] = { frame = frame, title = title, reward = reward, fill = fill, claim = claim }
+		rows[index] = { frame = frame, title = title, reward = reward, fill = fill, claim = claim, art = art }
 	end
 
 	local function refreshQuests()
@@ -59,6 +62,18 @@ return function(ui)
 				local ready = done >= goal
 				anyReady = anyReady or ready
 				row.title.Text = quest.text
+				local art = row.art
+				if art.tier ~= quest.tier then
+					art.tier = quest.tier
+					if art.view then
+						art.view:Destroy()
+						art.view = nil
+					end
+					art.icon.Visible = quest.tier == nil
+					if quest.tier then
+						art.view = DuckView.create(row.frame, { Tier = quest.tier, Position = UDim2.fromOffset(6, 3), Size = UDim2.fromOffset(44, 44) }).view
+					end
+				end
 				row.reward.Text = "Reward: " .. (if quest.tier then Config.Tiers[quest.tier].Name .. " duck" else quest.coins .. " coins")
 				row.fill.Size = UDim2.fromScale(math.clamp(done / goal, 0, 1), 1)
 				ui.claimState(row.claim, if ready then "ready" else "waiting", if ready then nil else done .. "/" .. goal)
@@ -89,8 +104,8 @@ return function(ui)
 		local frame, tick
 		if finale then
 			-- the last day gets the whole width and a gold banner
-			frame = ui.card(dailyList, 2, 100)
-			frame.Size = UDim2.new(1, -20, 0, 100) -- lines up with the day tiles
+			frame = ui.card(dailyList, 2, 132)
+			frame.Size = UDim2.new(1, -20, 0, 132) -- lines up with the day tiles
 			local heading = ui.label(frame, UDim2.fromOffset(8, 5), UDim2.new(1, -16, 0, 22), 20)
 			heading.Text = "DAY " .. day .. "  ·  GRAND FINALE"
 			heading.TextColor3 = Config.Theme.Gold

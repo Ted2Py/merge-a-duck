@@ -221,6 +221,57 @@ return function(ui)
 	end
 
 	-- ---------- gifts ----------
+	local lastClaim -- the gift just asked for, so its pictures can be shown
+	-- a centred "you won this" card over everything, with a burst of confetti
+	local party = Config.Celebrate
+	local partyCard
+	function ui.celebrate(title, words, chips)
+		if partyCard then
+			partyCard:Destroy()
+		end
+		local size = gui.AbsoluteSize
+		local card = plain("Frame", { Name = "Celebration", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.46), Size = UDim2.fromOffset(math.min(party.Width, size.X - 32), math.min(party.Height, size.Y - 32)), BackgroundColor3 = Config.SignPill.Color, BorderSizePixel = 0, ZIndex = 30 }, gui)
+		partyCard = card
+		make("UICorner", { CornerRadius = UDim.new(0, 18) }, card)
+		make("UIStroke", { Name = "Border", Color = Config.Theme.Gold, Thickness = 4 }, card)
+		local function line(y, height, most, color)
+			local label = plain("TextLabel", { Position = UDim2.new(0, 12, 0, y), Size = UDim2.new(1, -24, 0, height), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextWrapped = true, TextColor3 = color, Text = "", ZIndex = 31 }, card)
+			make("UITextSizeConstraint", { MaxTextSize = most, MinTextSize = 10 }, label)
+			make("UIStroke", { Thickness = 2, Color = Color3.fromRGB(20, 18, 35) }, label)
+			return label
+		end
+		line(8, 30, 28, Config.Theme.Gold).Text = title
+		if chips then
+			ui.chips(card, chips, UDim2.new(0, 12, 0, 44), UDim2.new(1, -24, 1, -86))
+		end
+		local said = line(0, 30, 19, Color3.new(1, 1, 1))
+		said.Text = words
+		said.Position = UDim2.new(0, 12, 1, -38)
+		if not chips then
+			said.Position, said.Size = UDim2.new(0, 12, 0, 48), UDim2.new(1, -24, 1, -60)
+		end
+		local grow = make("UIScale", { Scale = 0.4 }, card)
+		local tweens = game:GetService("TweenService")
+		tweens:Create(grow, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		local colors = { Config.Theme.Gold, Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 110, 190), Color3.fromRGB(110, 240, 130) }
+		for i = 1, party.Confetti do
+			local bit = plain("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = card.Position, Size = UDim2.fromOffset(9, 9), Rotation = math.random(0, 90), BackgroundColor3 = colors[i % #colors + 1], BorderSizePixel = 0, ZIndex = 32 }, gui)
+			local angle = i / party.Confetti * math.pi * 2
+			local far = math.random(110, 250)
+			local tween = tweens:Create(bit, TweenInfo.new(0.9, Enum.EasingStyle.Quad), { Position = card.Position + UDim2.fromOffset(math.cos(angle) * far, math.sin(angle) * far * 0.7 + 40), Rotation = bit.Rotation + 220, BackgroundTransparency = 1 })
+			tween.Completed:Connect(function()
+				bit:Destroy()
+			end)
+			tween:Play()
+		end
+		task.delay(party.Seconds, function()
+			if partyCard == card then
+				partyCard = nil
+				card:Destroy()
+			end
+		end)
+	end
+
 	local giftsWindow, giftsList = window("GiftsWindow", "PLAYTIME GIFTS")
 	toggle(giftsButton, giftsWindow)
 	local giftGrid = ui.grid(giftsList, 1, 2, 172)
@@ -235,6 +286,7 @@ return function(ui)
 		local claim = ui.claimButton(card, UDim2.new(0, 8, 0, 128), UDim2.new(1, -16, 0, 36))
 		claim.Activated:Connect(function()
 			ui.pop(claim)
+			lastClaim = index
 			ui.actionRemote:FireServer("ClaimGift", index)
 		end)
 		tiles[index] = { claim = claim, fill = fill }
@@ -561,10 +613,9 @@ return function(ui)
 			ui.play("Gift")
 			ui.pop(giftsButton)
 			ui.shake(giftsButton)
-			if amount > 0 then
-				ui.float("+" .. amount .. " coins", Color3.fromRGB(255, 220, 60))
-			end
-			ui.showToast(text, Color3.fromRGB(255, 200, 120))
+			ui.play("Unlock")
+			local gift = lastClaim and Config.Gifts[lastClaim]
+			ui.celebrate("🎁 GIFT CLAIMED!", "+" .. string.gsub(string.gsub(text, "^Gift: ", ""), "\n", ", "), gift and Config.RewardChips(gift))
 		end
 	end)
 end

@@ -529,7 +529,7 @@ end
 -- Dark card over an egg: name and price, promise, odds in two columns, mutations
 function ui.eggCard(name, offsetY)
 	local card = Config.EggCard
-	local board = make("BillboardGui", { Name = name, Size = UDim2.fromScale(card.Width, card.Height), StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0), MaxDistance = card.MaxDistance, ResetOnSpawn = false }, gui.Parent)
+	local board = make("BillboardGui", { Name = name, AlwaysOnTop = true, LightInfluence = 0, Brightness = 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Size = UDim2.fromScale(card.Width, card.Height), StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0), MaxDistance = card.MaxDistance, ResetOnSpawn = false }, gui.Parent)
 	local back = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = card.Color, BackgroundTransparency = card.Transparency, BorderSizePixel = 0 }, board)
 	make("UICorner", { CornerRadius = UDim.new(0.09, 0) }, back)
 	make("UIStroke", { Thickness = 1.5, Color = Color3.new(1, 1, 1), Transparency = card.Edge }, back)
@@ -659,7 +659,8 @@ do
 	-- a slim strip beside the BUY EGG column: Egg Odds, Auto and the hatch pills
 	local S = Config.ActionStrip
 	local GOLD = Config.Theme.Gold
-	local strip = make("Frame", { Name = "Strip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.fromOffset(S.Width, Config.StripToggle + S.Row * 2 + S.Pill * Config.MaxHatch(math.huge) + S.Gap * (4 + Config.MaxHatch(math.huge))), BackgroundColor3 = Config.Theme.Window, BorderSizePixel = 0 }, actions)
+	-- as tall as the three action buttons beside it
+	local strip = make("Frame", { Name = "Strip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.new(0, S.Width, 1, 0), BackgroundColor3 = Config.Theme.Window, BorderSizePixel = 0 }, actions)
 	strip:SetAttribute("Plain", true)
 	make("UICorner", { CornerRadius = UDim.new(0, 12) }, strip)
 	make("UIStroke", { Name = "Border", Thickness = 2, Color = GOLD }, strip)
@@ -697,12 +698,31 @@ do
 		ui.openOdds()
 	end)
 	local autoButton = stripButton("AutoHatch", S.Row)
+	local stacked = { { oddsButton, S.Row }, { autoButton, S.Row } } -- button, share of the height
 	local hatchPills = {}
 	for count = 1, Config.MaxHatch(math.huge) do
 		local pill = stripButton("Hatch" .. count, S.Pill)
 		pill.Text = "x" .. count
 		hatchPills[count] = pill
+		table.insert(stacked, { pill, S.Pill })
 	end
+	-- share the column's height between them, so the bottoms line up
+	local function stretch()
+		local total = 0
+		for _, entry in stacked do
+			total += entry[2]
+		end
+		local free = actions.AbsoluteSize.Y - Config.StripToggle - S.Gap * (#stacked + 2)
+		local y = Config.StripToggle + S.Gap * 2
+		for _, entry in stacked do
+			local height = math.floor(free * entry[2] / total)
+			entry[1].Size = UDim2.fromOffset(S.Width - S.Gap * 2, height)
+			entry[1].Position = UDim2.fromOffset(S.Gap, y)
+			y += height + S.Gap
+		end
+	end
+	actions:GetPropertyChangedSignal("AbsoluteSize"):Connect(stretch)
+	stretch()
 	local auto = false
 	local autoRun = 0 -- only the newest auto-hatch loop keeps going
 	local multi -- the x1 / x2 / x3 choice, set up below

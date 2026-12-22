@@ -48,6 +48,9 @@ local function sign(model, at, text, color, height)
 	board.Size = UDim2.fromScale(look.HubSize.X, look.HubSize.Y)
 	board.MaxDistance = look.HubDistance
 	board.LightInfluence = 0
+	board.Brightness = 1
+	board.AlwaysOnTop = true -- water and haze cannot wash it out
+	board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	local label = Instance.new("TextLabel")
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 	label.Position = UDim2.fromScale(0.5, 0.5)

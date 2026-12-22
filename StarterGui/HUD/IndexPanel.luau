@@ -73,32 +73,9 @@ return function(ui)
 	end
 
 	-- ---------- duck pictures ----------
-	local DuckBuilder = require(ReplicatedStorage:WaitForChild("DuckBuilder"))
+	local DuckView = require(script.Parent:WaitForChild("DuckView"))
 	local function duckView(parent, height, tier, known, mutation, origin)
-		local view = make("ViewportFrame", { Name = "View", Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1, Ambient = Color3.fromRGB(190, 190, 200), LightColor = Color3.fromRGB(255, 250, 240), LightDirection = Vector3.new(-0.4, -0.7, 1), ZIndex = 2 }, parent)
-		ReplicatedStorage:WaitForChild("Assets"):WaitForChild("BaseDuck")
-		local model = DuckBuilder.create(tier)
-		if known then
-			DuckBuilder.decorate(model, tier, 0, true, origin)
-			if mutation and mutation > 0 then
-				DuckBuilder.mutate(model, mutation, tier, 0)
-			end
-		else
-			-- a plain black silhouette until you hatch one
-			local mesh = model:FindFirstChildWhichIsA("MeshPart")
-			mesh.TextureID = ""
-			mesh.Color = Color3.new(0, 0, 0)
-			view.Ambient, view.LightColor = Color3.new(0, 0, 0), Color3.new(0, 0, 0)
-		end
-		model.Parent = view
-		local box, size = model:GetBoundingBox()
-		local camera = make("Camera", { FieldOfView = 30 }, view)
-		local distance = size.Magnitude / 2 / math.sin(math.rad(15)) * Config.IndexStyle.Zoom
-		camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0.55, 0.28, -1).Unit * distance, box.Position)
-		view.CurrentCamera = camera
-		-- turned about the middle of the picture, so it never wobbles sideways
-		local middle = CFrame.new(box.Position)
-		return { view = view, model = model, middle = middle, offset = middle:ToObjectSpace(model:GetPivot()) }
+		return DuckView.create(parent, { Tier = tier, Known = known, Mutation = mutation, Origin = origin, Size = UDim2.new(1, 0, 0, height) })
 	end
 
 	-- an unseen button over a picture: hover or tap for the duck's stat card

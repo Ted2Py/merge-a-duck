@@ -136,6 +136,7 @@ local function dress(object)
 		padding.PaddingLeft = UDim.new(0, 4)
 		padding.PaddingTop = UDim.new(0, 4)
 		padding.PaddingBottom = UDim.new(0, 4)
+		padding.PaddingRight = UDim.new(0, Config.Popup.ScrollGutter)
 		padding.Parent = object
 		return
 	end
@@ -479,9 +480,9 @@ local function kit(ui)
 		local padding = button:FindFirstChildOfClass("UIPadding")
 		if padding then
 			if not button:GetAttribute("PadLeft") then
-				button:SetAttribute("PadLeft", padding.PaddingLeft.Offset)
+				button:SetAttribute("PadLeft", padding.PaddingLeft)
 			end
-			padding.PaddingLeft = UDim.new(0, if state == "claimed" then 26 else button:GetAttribute("PadLeft"))
+			padding.PaddingLeft = if state == "claimed" then UDim.new(0, 26) else button:GetAttribute("PadLeft")
 		end
 	end
 
@@ -501,6 +502,7 @@ local function kit(ui)
 
 	-- a row of picture chips (GameConfig.RewardChips), centred and sharing the width
 	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local DuckView = require(script.Parent:WaitForChild("DuckView"))
 	function ui.chips(parent, list, position, size)
 		local row = make("Frame", { Name = "Chips", Position = position, Size = size, BackgroundTransparency = 1 }, parent)
 		make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, row)
@@ -510,8 +512,22 @@ local function kit(ui)
 			make("UISizeConstraint", { MaxSize = Vector2.new(88, 200) }, chip)
 			make("UICorner", { CornerRadius = UDim.new(0, 8) }, chip)
 			make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1.5, Color = entry.Color }, chip)
-			local icon = Icons.holder(chip, UDim2.fromScale(0.5, 0.39), UDim2.fromScale(0.68, 0.5))
-			Icons.draw(entry.Icon, icon)
+			if entry.Duck then
+				local duck = table.clone(entry.Duck)
+				duck.Size = UDim2.fromScale(1, 0.68)
+				DuckView.create(chip, duck)
+				if duck.Mutation and Config.Mutations[duck.Mutation].Rainbow then
+					chip.BackgroundColor3 = Color3.new(1, 1, 1)
+					local keys = {}
+					for i = 0, 6 do
+						keys[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6 % 1, 0.65, 0.55))
+					end
+					make("UIGradient", { Rotation = 35, Color = ColorSequence.new(keys) }, chip)
+				end
+			else
+				local icon = Icons.holder(chip, UDim2.fromScale(0.5, 0.39), UDim2.fromScale(0.68, 0.5))
+				Icons.draw(entry.Icon, icon)
+			end
 			local text = make("TextLabel", { Position = UDim2.new(0, 2, 0.68, 0), Size = UDim2.new(1, -4, 0.3, 0), BackgroundTransparency = 1 }, chip)
 			style(text, 15)
 			text.Text = entry.Text

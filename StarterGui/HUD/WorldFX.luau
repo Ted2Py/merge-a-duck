@@ -47,7 +47,8 @@ return function(ui)
 	local function plaque(label, trim, distance)
 		local look = Config.SignPill
 		local board = label:FindFirstAncestorWhichIsA("BillboardGui")
-		board.MaxDistance, board.AlwaysOnTop, board.LightInfluence = distance, false, 0
+		board.MaxDistance, board.AlwaysOnTop, board.LightInfluence = distance, true, 0
+		board.Brightness, board.ZIndexBehavior = 1, Enum.ZIndexBehavior.Sibling
 		label.AnchorPoint = Vector2.new(0.5, 0.5)
 		label.Position = UDim2.fromScale(0.5, 0.5)
 		label.Size = UDim2.fromScale(0.96, 0.92)

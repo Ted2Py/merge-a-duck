@@ -82,7 +82,7 @@ return function(ui)
 		local icon = Icons.holder(button, UDim2.new(0.5, 0, 0, 39), UDim2.fromOffset(46, 46))
 		Icons.draw(Config.BuffBar.Buffs[kind].Icon, icon)
 		local name = text(button, UDim2.fromOffset(4, 66), UDim2.new(1, -8, 0, 22), boost.Color, 20)
-		name.Text = boost.Name
+		name.Text = boost.Name .. " · " .. Config.Boost.Seconds // 60 .. " MIN"
 		local cost = plain("Frame", { Name = "Cost", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 94), Size = UDim2.fromOffset(78, 28), BackgroundColor3 = Color3.fromRGB(70, 45, 130), BorderSizePixel = 0 }, button)
 		make("UICorner", { CornerRadius = UDim.new(1, 0) }, cost)
 		local gem = Icons.holder(cost, UDim2.new(0, 20, 0.5, 0), UDim2.fromOffset(22, 22), 4)
@@ -115,7 +115,7 @@ return function(ui)
 		return button
 	end
 	local robux = totemButton("BoostRobux", 3, Config.Theme.Gold)
-	robux.Text = "R$ " .. Config.Shop.ServerLuck.Price .. "  ·  " .. Config.Boost.Kinds.Luck.Name .. " for all"
+	robux.Text = "2x Server Luck (" .. Config.Boost.Seconds // 60 .. " Min)  ·  R$ " .. Config.Shop.ServerLuck.Price
 	robux.Activated:Connect(function()
 		ui.pop(robux)
 		ui.actionRemote:FireServer("ShopBuy", "ServerLuck")
