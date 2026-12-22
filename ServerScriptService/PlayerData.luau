@@ -57,6 +57,9 @@ local function defaults()
 		eggsBought = 0,
 		codes = {}, -- [code] = time redeemed
 		firstCode = "",
+		creatorCode = "", -- the creator code they used, if any
+		creatorGrant = false, -- /grantcreator has been applied
+		friendNotice = false, -- saw the "invite a friend" message
 		receipts = {}, -- purchase ids already granted
 		discovered = {}, -- tiers ever owned, for the Duck Index
 		mutations = {}, -- tier + 10 x mutation ever owned, for the Duck Index
@@ -128,6 +131,31 @@ function PlayerData.countCode(code, first)
 			stats:IncrementAsync(code .. "_first", 1)
 		end
 	end)
+end
+
+function PlayerData.codeCounts(code)
+	local total, first = 0, 0
+	retry(function()
+		local stats = DataStoreService:GetDataStore(Config.Data.CodeStatsStore)
+		total = stats:GetAsync(code) or 0
+		first = stats:GetAsync(code .. "_first") or 0
+	end)
+	return total, first
+end
+
+-- Creator grants wait in their own store, so granting someone who is offline
+-- (or in another server) never writes over their save
+function PlayerData.setGrant(userId)
+	return (retry(function()
+		DataStoreService:GetDataStore(Config.Data.GrantStore):SetAsync("User_" .. userId, true, { userId })
+	end))
+end
+
+function PlayerData.hasGrant(userId)
+	local ok, value = retry(function()
+		return DataStoreService:GetDataStore(Config.Data.GrantStore):GetAsync("User_" .. userId)
+	end)
+	return ok and value == true
 end
 
 return PlayerData

@@ -518,6 +518,13 @@ local function refreshBadge(player)
 	board.Parent = head
 end
 
+local joinExtras -- filled in below, once the grant helpers exist
+local friendsHere = {} -- [player] = { [friend in this server] = true }
+local function coinBonus(player, data)
+	local friends = friendsHere[player]
+	return Config.CoinBonus(data) * Config.FriendFactor(friends ~= nil and next(friends) ~= nil)
+end
+
 local function publish(player)
 	local session = sessions[player]
 	if not session then
@@ -541,7 +548,7 @@ local function publish(player)
 	player:SetAttribute("DexCount", #data.dex)
 	player:SetAttribute("Dex", table.concat(data.dex, ","))
 	player:SetAttribute("LuckBonus", Config.LuckBonus(data))
-	player:SetAttribute("CoinBonus", Config.CoinBonus(data))
+	player:SetAttribute("CoinBonus", coinBonus(player, data))
 	player:SetAttribute("HatchWait", Config.HatchWait(data))
 	player:SetAttribute("Gems", data.gems)
 	for key in Config.GemUpgrades do
@@ -836,13 +843,16 @@ local function redeem(player, text)
 	local code = string.upper((string.gsub(text, "%s", "")))
 	local reward = Config.Codes[code]
 	local data = session.data
+	local creator = reward ~= nil and reward.Type == "Creator"
 	if not reward then
 		return refuse("Invalid code - check the spelling")
 	elseif not session.canSave then
 		return refuse("Your save didn't load - try again after rejoining")
 	elseif data.codes[code] then
 		return refuse("Already Redeemed - you used that code")
-	elseif #data.ducks >= Config.MaxDucks(data) then
+	elseif creator and Config.CreatorOnePerPlayer and data.creatorCode ~= "" then
+		return refuse("You already used a creator code")
+	elseif #data.ducks + (if creator then reward.Eggs else 1) > Config.MaxDucks(data) then
 		return refuse("Make room on your plot first")
 	end
 	local first = data.firstCode == ""
@@ -851,10 +861,24 @@ local function redeem(player, text)
 		data.firstCode = code -- the video that brought this player in
 	end
 	data.coins += reward.Coins
-	table.insert(data.ducks, reward.Tier)
-	spawnDuck(session, #data.ducks, reward.Tier)
+	local tier = reward.Tier
+	if creator then
+		if data.creatorCode == "" then
+			data.creatorCode = code
+		end
+		for _ = 1, reward.Eggs do
+			Rewards.grant(session, { MinTier = reward.MinTier })
+			tier = Config.DuckTier(data.ducks[#data.ducks])
+		end
+		-- one line per redemption: search the server log for [CreatorCode]
+		print(string.format("[CreatorCode] code=%s userId=%d firstCode=%s minutesPlayed=%d",
+			code, player.UserId, tostring(first), data.timePlayed // 60))
+	else
+		table.insert(data.ducks, tier)
+		spawnDuck(session, #data.ducks, tier)
+	end
 	publish(player)
-	feedbackRemote:FireClient(player, "Code", reward.Coins, Config.Tiers[reward.Tier].Name, reward.Tier)
+	feedbackRemote:FireClient(player, "Code", reward.Coins, Config.Tiers[tier].Name, tier)
 
 	task.spawn(function()
 		PlayerData.save(player.UserId, data)
@@ -864,6 +888,7 @@ local function redeem(player, text)
 		AnalyticsService:LogCustomEvent(player, "CodeRedeemed", 1, {
 			[Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = code,
 			[Enum.AnalyticsCustomFieldKeys.CustomField02.Name] = if first then "First code" else "Later code",
+			[Enum.AnalyticsCustomFieldKeys.CustomField03.Name] = if creator then "Creator" else "Promo",
 		})
 	end)
 	if not ok then
@@ -1060,10 +1085,42 @@ local function assignPlot(player, data, loaded)
 					feedbackRemote:FireClient(player, "Perk", gems, "+" .. gems .. " Gems for your past rebirths!")
 				end)
 			end
+			joinExtras(player, sessions[player])
 			return true
 		end
 	end
 	return false
+end
+
+local function applyGrant(player, session)
+	local data = session.data
+	if not session.canSave or data.creatorGrant then
+		return false
+	end
+	data.creatorGrant = true
+	data.gems += Config.CreatorGrant.Gems
+	if not data.starterPack then
+		Shop.grant("StarterPack", player, data)
+	end
+	publish(player)
+	feedbackRemote:FireClient(player, "Purchase", 0, "Creator gift: Starter Pack + " .. Config.CreatorGrant.Gems .. " Gems!")
+	print("[CreatorGrant] applied to userId=" .. player.UserId)
+	task.spawn(PlayerData.save, player.UserId, data)
+	return true
+end
+
+function joinExtras(player, session)
+	task.spawn(function()
+		if not session.data.creatorGrant and PlayerData.hasGrant(player.UserId) and sessions[player] == session then
+			applyGrant(player, session)
+		end
+	end)
+	task.delay(Config.Friends.NoticeDelay, function()
+		if sessions[player] == session and not session.data.friendNotice and not player:GetAttribute("FriendBoost") then
+			session.data.friendNotice = true
+			feedbackRemote:FireClient(player, "Notice", Config.Friends.NoticeSeconds, Config.Friends.Notice)
+		end
+	end)
 end
 
 Progression.init({
@@ -1205,6 +1262,106 @@ Players.PlayerRemoving:Connect(function(player)
 		waiting[nextPlayer] = nil
 		assignPlot(nextPlayer, entry[1], entry[2])
 	end
+end)
+
+-- friend boost: decided only here, from Roblox's friend list; nothing to spoof
+local function refreshFriend(player)
+	local friends = friendsHere[player]
+	local active = friends ~= nil and next(friends) ~= nil
+	if active == (player:GetAttribute("FriendBoost") == true) then
+		return
+	end
+	player:SetAttribute("FriendBoost", active)
+	publish(player)
+	if active then
+		feedbackRemote:FireClient(player, "FriendBoost", 0, Config.Friends.ActiveNotice)
+	end
+end
+
+local function trackFriends(player)
+	for _, other in Players:GetPlayers() do
+		if other == player then
+			continue
+		end
+		local ok, friends = pcall(player.IsFriendsWithAsync, player, other.UserId)
+		if ok and friends and player.Parent and other.Parent then
+			friendsHere[player] = friendsHere[player] or {}
+			friendsHere[other] = friendsHere[other] or {}
+			friendsHere[player][other] = true
+			friendsHere[other][player] = true
+			refreshFriend(player)
+			refreshFriend(other)
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	local friends = friendsHere[player]
+	friendsHere[player] = nil
+	for other in friends or {} do
+		if friendsHere[other] then
+			friendsHere[other][player] = nil
+			refreshFriend(other)
+		end
+	end
+end)
+Players.PlayerAdded:Connect(trackFriends)
+for _, player in Players:GetPlayers() do
+	task.spawn(trackFriends, player)
+end
+
+-- owner-only chat commands (the game's creator, checked on the server)
+local TextChatService = game:GetService("TextChatService")
+local function ownerCommand(alias, run)
+	local command = Instance.new("TextChatCommand")
+	command.Name = "Owner" .. string.sub(alias, 2)
+	command.PrimaryAlias = alias
+	command.Triggered:Connect(function(textSource, message)
+		if game.CreatorType ~= Enum.CreatorType.User or textSource.UserId ~= game.CreatorId then
+			return
+		end
+		local player = Players:GetPlayerByUserId(textSource.UserId)
+		if player then
+			run(player, message)
+		end
+	end)
+	command.Parent = TextChatService
+end
+
+ownerCommand("/grantcreator", function(owner, message)
+	local function reply(text)
+		feedbackRemote:FireClient(owner, "Notice", Config.Friends.NoticeSeconds, text)
+	end
+	local userId = tonumber(string.match(message, "^%S+%s+(%d+)%s*$"))
+	if not userId or userId <= 0 then
+		return reply("Use: /grantcreator <UserId>")
+	end
+	if not PlayerData.setGrant(userId) then
+		return reply("Grant failed to save - try again")
+	end
+	print("[CreatorGrant] owner granted userId=" .. userId)
+	local target = Players:GetPlayerByUserId(userId)
+	local session = target and sessions[target]
+	if not session then
+		reply("Granted - they get it next time they join")
+	elseif applyGrant(target, session) then
+		reply("Granted to " .. target.DisplayName .. " now")
+	else
+		reply(target.DisplayName .. " already has the creator gift")
+	end
+end)
+
+ownerCommand("/codestats", function(owner)
+	local codes = {}
+	for code in Config.Codes do
+		table.insert(codes, code)
+	end
+	table.sort(codes)
+	for _, code in codes do
+		local total, first = PlayerData.codeCounts(code)
+		print(string.format("[CodeStats] %s redeemed=%d asFirstCode=%d", code, total, first))
+	end
+	feedbackRemote:FireClient(owner, "Notice", Config.Friends.NoticeSeconds, "Code totals are in F9 > Server log")
 end)
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -1380,7 +1537,7 @@ while true do
 			local bonus = (if Shop.has(player, "DoubleCoins") then Config.Shop.DoubleCoins.Multiplier else 1)
 				* (if data.coinBoostSeconds > 0 or Config.ServerBoost("Coins") then Config.Boost.Multiplier else 1)
 				* (session.combo or 1)
-			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * Config.CoinBonus(session.data) * bonus + 0.5)
+			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * coinBonus(player, session.data) * bonus + 0.5)
 			session.data.coins += earned
 			session.carried = 0
 			session.carriedValue = 0

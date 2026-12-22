@@ -569,6 +569,37 @@ return function(ui)
 	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.8, 0.8))
 	Icons.draw("SoundOn", speaker)
 	local muted = false
+	-- invite friends, beside the speaker; turns green while the friend boost is on
+	local invite = panel("TextButton", "InviteFriends", Config.Friends.Color, UDim2.fromOffset(Config.Friends.Width, Config.Menu.ToggleSize),
+		UDim2.new(0.02, Config.Menu.ToggleSize + Config.Menu.Gap, 0.02, 0), gui)
+	ui.style(invite, 20)
+	invite.TextScaled = true
+	local textLimit = Instance.new("UITextSizeConstraint")
+	textLimit.MaxTextSize = 16
+	textLimit.Parent = invite
+	local player = game:GetService("Players").LocalPlayer
+	local function refreshInvite()
+		local boosted = player:GetAttribute("FriendBoost") == true
+		invite.Text = if boosted then Config.Friends.ActiveLabel else Config.Friends.Label
+		invite.BackgroundColor3 = if boosted then Config.Friends.ActiveColor else Config.Friends.Color
+		ui.pop(invite)
+	end
+	player:GetAttributeChangedSignal("FriendBoost"):Connect(refreshInvite)
+	refreshInvite()
+	invite.Activated:Connect(function()
+		ui.pop(invite)
+		ui.play("Collect")
+		task.spawn(function()
+			local social = game:GetService("SocialService")
+			local ok, can = pcall(social.CanSendGameInviteAsync, social, player)
+			if ok and can then
+				ok = pcall(social.PromptGameInvite, social, player)
+			end
+			if not (ok and can) then
+				ui.showToast(Config.Friends.Unavailable, Color3.fromRGB(255, 130, 130))
+			end
+		end)
+	end)
 	mute.Activated:Connect(function()
 		ui.pop(mute)
 		ui.play("Collect")

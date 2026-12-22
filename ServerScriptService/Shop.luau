@@ -101,6 +101,11 @@ function grants.LuckBoost(data, item)
 	return item.Name .. " is on!"
 end
 
+-- the same grant a purchase gives, for /grantcreator
+function Shop.grant(key, player, data)
+	return grants[key](data, Config.Shop[key], player)
+end
+
 -- Says PurchaseGranted only once the purchase is in the saved data
 local function processReceipt(receipt)
 	local retryLater = Enum.ProductPurchaseDecision.NotProcessedYet

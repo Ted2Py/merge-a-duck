@@ -40,6 +40,22 @@ end
 
 -- Hands out a gift or daily reward (fields: see GameConfig.Gifts) and returns
 -- what to tell the player. Check needsRoom against the duck slots first.
+-- a free egg with a guaranteed floor, using the plain egg odds
+local function rollAtLeast(minTier)
+	local total = 0
+	for index = minTier, #Config.Tiers do
+		total += Config.Tiers[index].Odds
+	end
+	local roll = random:NextNumber(0, total)
+	for index = minTier, #Config.Tiers do
+		roll -= Config.Tiers[index].Odds
+		if roll <= 0 then
+			return index
+		end
+	end
+	return minTier
+end
+
 function Rewards.grant(session, reward)
 	local data = session.data
 	data.coins += reward.Coins or 0
@@ -54,6 +70,8 @@ function Rewards.grant(session, reward)
 		message ..= " - you got a " .. name .. " duck!"
 	elseif reward.Tier then
 		duck = Config.MakeDuck(reward.Tier, 0, reward.Mutation or 0)
+	elseif reward.MinTier then
+		duck = Config.MakeDuck(rollAtLeast(reward.MinTier), 0, 0)
 	end
 	if duck then
 		table.insert(data.ducks, duck)

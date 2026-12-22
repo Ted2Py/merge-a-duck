@@ -744,6 +744,48 @@ GameConfig.Codes = {
 	QUACK = { Coins = 150, Tier = 3 },
 	SECRET = { Coins = 150, Tier = 3 },
 }
+-- Creator codes. Add a creator with one line, using their handle in CAPITALS:
+--   ["DUCKY"] = { Type = "Creator", Coins = 500, Eggs = 1 },
+-- Anything a line leaves out comes from CreatorTier.
+GameConfig.CreatorTier = { Type = "Creator", Coins = 500, Eggs = 1, MinTier = 3 } -- 3 = the free egg is Rare or better
+GameConfig.CreatorCodes = {
+	CREATOR1 = {},
+	CREATOR2 = {},
+	CREATOR3 = {},
+	CREATOR4 = {},
+	CREATOR5 = {},
+	-- ["DUCKY"] = { Type = "Creator", Coins = 500, Eggs = 1 },
+}
+GameConfig.CreatorOnePerPlayer = true -- false lets one player redeem every creator code
+for code, entry in GameConfig.CreatorCodes do
+	local reward = table.clone(GameConfig.CreatorTier)
+	for key, value in entry do
+		reward[key] = value
+	end
+	GameConfig.Codes[string.upper(code)] = reward
+end
+
+-- What "/grantcreator <UserId>" gives, on top of the Starter Pack
+GameConfig.CreatorGrant = { Gems = 25 }
+
+-- Playing in the same server as a friend
+GameConfig.Friends = {
+	CoinBonus = 0.10,
+	Label = "+ INVITE",
+	ActiveLabel = "FRIENDS +10%",
+	Notice = "Invite a friend to play for +10% Coins!", -- shown once per player
+	NoticeDelay = 15,
+	NoticeSeconds = 6,
+	ActiveNotice = "Friend boost on: +10% Coins!",
+	Unavailable = "Invites aren't available on this device",
+	Width = 112,
+	Color = Color3.fromRGB(70, 140, 255),
+	ActiveColor = Color3.fromRGB(60, 190, 90),
+}
+function GameConfig.FriendFactor(hasFriend)
+	return if hasFriend then 1 + GameConfig.Friends.CoinBonus else 1
+end
+
 GameConfig.CodeCooldown = 2
 GameConfig.CodeMaxLength = 20
 
@@ -761,6 +803,7 @@ GameConfig.Server = {
 GameConfig.Data = {
 	StoreName = "DuckSimData_v1",
 	CodeStatsStore = "DuckSimCodeStats_v1", -- redemption totals per code
+	GrantStore = "DuckSimCreatorGrants_v1", -- creators waiting for /grantcreator
 	AutoSaveInterval = 60,
 	Retries = 3,
 	RetryDelay = 2,
@@ -861,6 +904,8 @@ function GameConfig.DuckMutation(duck)
 	return duck // 100
 end
 function GameConfig.MakeDuck(tier, origin, mutation)
+	mutation = mutation or 0 -- the Starter Pack passes none
+	origin = origin or 0
 	return tier + 10 * origin + 100 * mutation
 end
 function GameConfig.DuckName(tier, mutation)
@@ -1168,6 +1213,21 @@ end
 -- "a Rare", "an Epic": the word with its article in front
 function GameConfig.A(word)
 	return (if string.match(word, "^[AEIOUaeiou]") then "an " else "a ") .. word
+end
+
+-- ============ STUDIO TESTING ============
+-- true: every Play in Studio uses a new empty save, so you start as a brand-new
+-- player. Set false to load your real save. The published game ignores this.
+GameConfig.StudioFreshSave = true
+
+if GameConfig.StudioFreshSave and game:GetService("RunService"):IsStudio() then
+	local tag = "_S" .. os.time()
+	GameConfig.Data.StoreName ..= tag
+	GameConfig.Data.CodeStatsStore ..= tag
+	GameConfig.Data.GrantStore ..= tag
+	for _, key in { "GlobalCoinsStore", "GlobalRebirthsStore", "GlobalIndexStore", "GlobalTimeStore" } do
+		GameConfig.Leaderboard[key] ..= tag
+	end
 end
 
 return GameConfig

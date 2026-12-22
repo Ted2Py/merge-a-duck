@@ -262,13 +262,13 @@ local function float(text, color)
 end
 
 local toastToken = 0
-local function showToast(text, color)
+local function showToast(text, color, seconds)
 	toastToken += 1
 	local token = toastToken
 	toast.Text = text
 	toast.TextColor3 = color
 	toast.Visible = true
-	task.delay(2, function()
+	task.delay(seconds or 2, function()
 		if token == toastToken then
 			toast.Visible = false
 		end
@@ -462,6 +462,14 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		if not codesWindow.Visible then -- otherwise the popup's own banner says it
 			showToast("Code redeemed: coins + " .. Config.A(text) .. " duck!", Config.Tiers[tier].Color)
 		end
+	elseif kind == "Notice" then
+		play("Code")
+		showToast(text, Color3.fromRGB(255, 225, 90), amount)
+	elseif kind == "FriendBoost" then
+		play("Code")
+		pop(coins)
+		float("+" .. math.floor(Config.Friends.CoinBonus * 100 + 0.5) .. "% coins", Color3.fromRGB(120, 255, 140))
+		showToast(text, Color3.fromRGB(120, 255, 140), 4)
 	elseif kind == "Error" then
 		play("Error")
 		-- the 4th argument names which button the error came from
