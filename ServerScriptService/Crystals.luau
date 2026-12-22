@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
 local Config = require(ReplicatedStorage.GameConfig)
+local Progression = require(game:GetService("ServerScriptService").Progression)
 
 local Crystals = {}
 local random = Random.new()
@@ -64,7 +65,7 @@ function Crystals.update(player, session, root, golden)
 	session.crystals = session.crystals or {}
 	for number, node in nodes do
 		local island = Config.Place(node.island)
-		if session.data.rebirths >= island.Rebirths
+		if Progression.IsIslandUnlocked(session.data.rebirths, island.Key)
 			and os.clock() >= (session.crystals[number] or 0)
 			and (root.Position - node.position).Magnitude <= settings.TriggerRadius
 		then
@@ -211,7 +212,7 @@ function Crystals.touchCoin(player, session, root, golden)
 	end
 	local island = Config.Place(coin.island)
 	local away = root.Position - coin.position
-	if session.data.rebirths < island.Rebirths or Vector2.new(away.X, away.Z).Magnitude > settings.Radius or math.abs(away.Y) > settings.Size + 4 then
+	if not Progression.IsIslandUnlocked(session.data.rebirths, island.Key) or Vector2.new(away.X, away.Z).Magnitude > settings.Radius or math.abs(away.Y) > settings.Size + 4 then
 		return false
 	end
 	coin.taken[player.UserId] = true

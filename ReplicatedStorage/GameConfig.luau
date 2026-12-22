@@ -43,41 +43,63 @@ GameConfig.BaseSellValue = 5
 -- CoinMultiplier: ducks from this egg drop orbs worth this many times more.
 GameConfig.Islands = {
 	{ Key = "Volcano",
-		Accessories = { "Horns", "LavaTail" }, Name = "Volcano Island", EggName = "Volcano Egg", Rebirths = 1,
+		Accessories = { "Horns", "LavaTail" }, Name = "Volcano Island", EggName = "Volcano Egg", RebirthsRequired = 1,
 		EggCost = 1500, CostGrowth = 1.28, CoinMultiplier = 2,
 		Odds = { 0, 62, 27, 8.5, 2, 0.5 }, Promise = "NO COMMONS!", CrystalValue = 30, Color = Color3.fromRGB(255, 110, 30), Tint = Color3.fromRGB(255, 225, 200) },
 	{ Key = "Galaxy",
-		Accessories = { "SaturnRing", "OrbitStars" }, Name = "Galaxy Island", EggName = "Galaxy Egg", Rebirths = 3,
+		Accessories = { "SaturnRing", "OrbitStars" }, Name = "Galaxy Island", EggName = "Galaxy Egg", RebirthsRequired = 3,
 		EggCost = 20000, CostGrowth = 1.28, CoinMultiplier = 4,
 		Odds = { 0, 0, 72, 20, 6.5, 1.5 }, Promise = "RARE OR BETTER!", CrystalValue = 100, Color = Color3.fromRGB(180, 100, 255), Tint = Color3.fromRGB(210, 195, 255) },
 	-- MutationBoost multiplies every mutation chance for eggs hatched here
 	{ Key = "Cloud",
-		Accessories = { "Wings", "Halo" }, Name = "Cloud Island", EggName = "Heaven Egg", Rebirths = 6,
+		Accessories = { "Wings", "Halo" }, Name = "Cloud Island", EggName = "Heaven Egg", RebirthsRequired = 6,
 		EggCost = 200000, CostGrowth = 1.3, CoinMultiplier = 8, MutationBoost = 2,
 		Odds = { 0, 0, 0, 82, 15, 3 }, Promise = "EPIC OR BETTER!", CrystalValue = 400, Color = Color3.fromRGB(255, 215, 100), Tint = Color3.fromRGB(232, 220, 184) },
 	{ Key = "Frozen",
-		Accessories = { "IceCrown" }, Name = "Frozen Island", EggName = "Glacier Egg", Rebirths = 2,
+		Accessories = { "IceCrown" }, Name = "Frozen Island", EggName = "Glacier Egg", RebirthsRequired = 2,
 		EggCost = 6000, CostGrowth = 1.28, CoinMultiplier = 3,
 		Odds = { 0, 45, 40, 12, 2.4, 0.6 }, Promise = "NO COMMONS!", CrystalValue = 60, Color = Color3.fromRGB(140, 220, 255), Tint = Color3.fromRGB(215, 238, 255) },
 	{ Key = "Jungle",
-		Accessories = { "LeafCrest" }, Name = "Jungle Island", EggName = "Ancient Egg", Rebirths = 4,
+		Accessories = { "LeafCrest" }, Name = "Jungle Island", EggName = "Ancient Egg", RebirthsRequired = 4,
 		EggCost = 60000, CostGrowth = 1.29, CoinMultiplier = 6,
 		Odds = { 0, 0, 50, 38, 9.5, 2.5 }, Promise = "RARE OR BETTER!", CrystalValue = 200, Color = Color3.fromRGB(50, 205, 110), Tint = Color3.fromRGB(220, 250, 215) },
 }
 
 -- The always-open island that holds the basic egg. It is not in the list above:
 -- its ducks count as hub ducks (origin 0) and pay x1.
-GameConfig.Meadow = { Key = "Meadow", Name = "Meadow Island", Rebirths = 0, CrystalValue = 8, Color = Color3.fromRGB(120, 225, 90), Tint = Color3.fromRGB(245, 255, 235) }
+GameConfig.Meadow = { Key = "Meadow", Name = "Meadow Island", RebirthsRequired = 0, CrystalValue = 8, Color = Color3.fromRGB(120, 225, 90), Tint = Color3.fromRGB(245, 255, 235) }
 
 -- an island by its number; 0 is the Meadow
 function GameConfig.Place(index)
 	return if index == 0 then GameConfig.Meadow else GameConfig.Islands[index]
 end
 
+-- The ONE place island locks are decided. islandId is the island's Key ("Meadow",
+-- "Volcano", ...). Every script asks these two; none compares numbers itself.
+function GameConfig.GetIslandRequiredRebirths(islandId)
+	if islandId == GameConfig.Meadow.Key then
+		return GameConfig.Meadow.RebirthsRequired
+	end
+	for _, island in GameConfig.Islands do
+		if island.Key == islandId then
+			return island.RebirthsRequired
+		end
+	end
+	error("unknown island " .. tostring(islandId))
+end
+
+function GameConfig.IsIslandUnlocked(rebirths, islandId)
+	return rebirths >= GameConfig.GetIslandRequiredRebirths(islandId)
+end
+
+-- A locked island pushes you back only on the island itself or on its bridge past
+-- the gate. Margin / BridgeMargin: studs beyond the edge that still count.
+GameConfig.IslandLock = { Margin = 1.5, BridgeMargin = 2, PastGate = 1.5 }
+
 -- how far along the game an island is (0 = hub or Meadow)
 function GameConfig.OriginRank(origin)
 	local island = GameConfig.Islands[origin]
-	return if island then island.Rebirths else 0
+	return if island then island.RebirthsRequired else 0
 end
 
 -- locked teaser arch behind Cloud Island
@@ -222,12 +244,16 @@ GameConfig.Combo = {
 }
 GameConfig.Tutorial = {
 	Steps = {
-		{ Key = "Egg", Text = "Buy an Egg", Hint = "Tap BUY EGG" },
-		{ Key = "Collect", Text = "Collect Coin Orbs", Hint = "Walk over the orbs on your plot" },
+		{ Key = "Egg", Text = "Hatch an Egg", Hint = "Tap BUY EGG" },
+		{ Key = "Collect", Text = "Collect Coins or Crystals", Hint = "Walk over the orbs on your plot" },
 		{ Key = "Merge", Text = "Merge 3 Ducks", Hint = "Get 3 alike, then tap MERGE" },
-		{ Key = "Frenzy", Text = "Activate QUACK! Frenzy", Hint = "Keep tapping QUACK!" },
-		{ Key = "Explore", Text = "Crystal or Rebirth menu", Hint = "Touch a crystal or tap REBIRTH" },
+		-- Optional = seconds before it ticks itself off; keep it last
+		{ Key = "Explore", Text = "Check INDEX or REBIRTH", Hint = "Optional: take a peek to finish", Optional = 20 },
 	},
+	-- shown on the Hatch and Merge steps while the next egg is out of reach
+	SellHint = "Step on SELL to get coins",
+	EarnHint = "Grab orbs, then SELL them for coins",
+	SellAt = 6, -- orbs carried before the arrow points at SELL
 	Reward = { Coins = 750, Tier = 3 },
 	Gold = Color3.fromRGB(255, 200, 40),
 }

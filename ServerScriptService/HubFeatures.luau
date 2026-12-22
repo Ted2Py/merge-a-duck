@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.GameConfig)
+local Progression = require(game:GetService("ServerScriptService").Progression)
 
 local Hub = {}
 local hooks -- { getSession, publish, feedback, broadcast, spawnDuck, retireDucks, fillDucks, burstOrbs, announce, maxSlots }
@@ -247,7 +248,7 @@ end
 
 function Hub.tutorial(player, key)
 	local session = hooks.getSession(player)
-	if not session or session.data.CompletedTutorial or session.data.tutorialDone[key] then
+	if not session or session.data.CompletedTutorial then
 		return
 	end
 	local data = session.data
@@ -258,11 +259,14 @@ function Hub.tutorial(player, key)
 	if not known then
 		return
 	end
+	local first = not data.tutorialDone[key]
 	data.tutorialDone[key] = true
 	for _, step in Config.Tutorial.Steps do
 		if not data.tutorialDone[step.Key] then
-			hooks.publish(player)
-			hooks.feedback(player, "TutorialStep", 0)
+			if first then
+				hooks.publish(player)
+				hooks.feedback(player, "TutorialStep", 0)
+			end
 			return
 		end
 	end
@@ -471,7 +475,7 @@ local function catchDuck(player, reach)
 	-- worth more the further this player has unlocked
 	local value = settings.MinOrbValue
 	for _, island in Config.Islands do
-		if session.data.rebirths >= island.Rebirths then
+		if Progression.IsIslandUnlocked(session.data.rebirths, island.Key) then
 			value = math.max(value, island.CrystalValue * settings.ValueTimes)
 		end
 	end
@@ -504,6 +508,24 @@ end
 
 -- every server tick, per player
 function Hub.tick(player, session, elapsed)
+	-- the last, optional step ticks itself off after a while; this also closes the
+	-- tutorial for a save that already has every step done
+	if not session.data.CompletedTutorial then
+		local optional, ready = nil, true
+		for _, step in Config.Tutorial.Steps do
+			if step.Optional then
+				optional = step
+			elseif not session.data.tutorialDone[step.Key] then
+				ready = false
+			end
+		end
+		if ready and optional then
+			session.tutorialWait = (session.tutorialWait or 0) + elapsed
+			if session.tutorialWait >= optional.Optional or session.data.tutorialDone[optional.Key] then
+				Hub.tutorial(player, optional.Key)
+			end
+		end
+	end
 	if chase then
 		catchDuck(player, Config.Chase.TouchRadius)
 	end

@@ -189,28 +189,53 @@ return function(ui)
 		end
 	end
 
-	local function stepButton()
+	-- what the player should do right now; WorldFX points at "Plot" and "Sell"
+	local function goal()
+		local _, step = currentStep()
+		if not step then
+			return ""
+		end
+		if step.Key == "Collect" then
+			return "Plot"
+		elseif step.Key == "Explore" then
+			return "Index"
+		elseif step.Key == "Merge" and (player:GetAttribute("MergeTier") or 0) > 0 then
+			return "Merge"
+		end
+		local island = Config.Islands[player:GetAttribute("BuyContext") or 0]
+		local price = player:GetAttribute(if island then island.Key .. "EggCost" else "EggCost") or 0
+		if (player:GetAttribute("Coins") or 0) >= price then
+			return "BuyEgg"
+		end
+		return if (player:GetAttribute("Carried") or 0) >= Config.Tutorial.SellAt then "Sell" else "Plot"
+	end
+
+	local function stepButton(want)
 		local _, step = currentStep()
 		if not step then
 			return nil
 		end
+		local broke = (step.Key == "Egg" or step.Key == "Merge") and (want == "Sell" or want == "Plot")
+		guideHint.Text = if broke then (if want == "Sell" then Config.Tutorial.SellHint else Config.Tutorial.EarnHint) else step.Hint
 		for _, other in gui:GetChildren() do
 			if other.Name:match("Window$") and other.Visible then
 				return nil
 			end
 		end
 		local actions = gui:FindFirstChild("Actions")
-		if step.Key == "Egg" then
-			return actions.BuyEgg
-		elseif step.Key == "Merge" then
-			return if (player:GetAttribute("MergeTier") or 0) > 0 then actions.Merge else actions.BuyEgg
-		elseif step.Key == "Frenzy" then
-			return gui:FindFirstChild("Quack")
+		if want == "BuyEgg" or want == "Merge" then
+			return actions[want]
+		elseif want == "Index" then
+			return gui:FindFirstChild("Index")
 		end
 		return nil
 	end
 	RunService.RenderStepped:Connect(function()
-		local target = stepButton()
+		local want = goal()
+		if player:GetAttribute("TutorialGoal") ~= want then
+			player:SetAttribute("TutorialGoal", want)
+		end
+		local target = stepButton(want)
 		ring.Visible = target ~= nil and target.Visible
 		if ring.Visible then
 			local at = target.AbsolutePosition - gui.AbsolutePosition
@@ -229,6 +254,7 @@ return function(ui)
 		end)
 	end
 	watchMenu(gui:WaitForChild("RebirthWindow"))
+	watchMenu(gui:WaitForChild("IndexWindow"))
 
 	-- ---------- combo badge, left of the QUACK! button ----------
 	local badge = plain("TextLabel", { Name = "ComboBadge", AnchorPoint = Vector2.new(1, 1), Size = UDim2.fromOffset(58, 28), BackgroundColor3 = Config.GoldenBanner.Color, BorderSizePixel = 0, Font = Enum.Font.GothamBlack, TextSize = 16, TextColor3 = Config.Tutorial.Gold, Visible = false, Text = "" }, gui)

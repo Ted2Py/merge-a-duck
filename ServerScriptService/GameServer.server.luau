@@ -606,8 +606,8 @@ local function buyEgg(player, originIndex)
 	end
 	session.lastBuy = os.clock()
 	local data = session.data
-	if island and data.rebirths < island.Rebirths then
-		feedbackRemote:FireClient(player, "Error", 0, island.EggName .. " needs " .. island.Rebirths .. " rebirth(s)", "BuyEgg")
+	if island and not Progression.IsIslandUnlocked(data.rebirths, island.Key) then
+		feedbackRemote:FireClient(player, "Error", 0, island.EggName .. " needs " .. Config.GetIslandRequiredRebirths(island.Key) .. " rebirth(s)", "BuyEgg")
 		return
 	end
 
@@ -671,7 +671,7 @@ local function travel(player, index)
 	end
 	-- -1 is the Meadow, 0 the spawn
 	local island = if index == -1 then Config.Meadow else Config.Islands[index]
-	if index ~= 0 and (not island or session.data.rebirths < island.Rebirths) then
+	if index ~= 0 and (not island or not Progression.IsIslandUnlocked(session.data.rebirths, island.Key)) then
 		return
 	end
 	local character = player.Character
@@ -1247,7 +1247,7 @@ task.spawn(function()
 		local open = if next(sessions) then { 0 } else {} -- the Meadow is always open
 		for index, island in Config.Islands do
 			for _, session in sessions do
-				if session.data.rebirths >= island.Rebirths then
+				if Progression.IsIslandUnlocked(session.data.rebirths, island.Key) then
 					table.insert(open, index)
 					break
 				end
@@ -1334,7 +1334,7 @@ while true do
 			Rewards.progress(player, "Crystal", 1)
 			publish(player)
 			Hub.combo(session, Config.Combo.PerCrystal)
-			Hub.tutorial(player, "Explore")
+			Hub.tutorial(player, "Collect")
 		end
 
 		if Crystals.touchCoin(player, session, root, Progression.orbMultiplier()) then

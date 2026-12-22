@@ -115,15 +115,17 @@ local top = make("Frame", {
 	Name = "TopBar",
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.fromScale(0.5, 0.02),
-	Size = UDim2.fromScale(0.42, 0.09),
+	Size = UDim2.fromScale(0.5, 0.09),
 	BackgroundTransparency = 1,
 }, gui)
-make("UISizeConstraint", { MinSize = Vector2.new(230, 36), MaxSize = Vector2.new(520, 70) }, top)
+make("UISizeConstraint", { MinSize = Vector2.new(320, 36), MaxSize = Vector2.new(640, 70) }, top)
 
-local coins = panel("TextLabel", "Coins", Color3.fromRGB(240, 170, 30), UDim2.fromScale(0.54, 1), UDim2.fromScale(0, 0), top)
+local coins = panel("TextLabel", "Coins", Color3.fromRGB(240, 170, 30), UDim2.fromScale(0.4, 1), UDim2.fromScale(0, 0), top)
 style(coins, 34)
-local carried = panel("TextLabel", "Collected", Color3.fromRGB(70, 140, 230), UDim2.fromScale(0.44, 1), UDim2.fromScale(0.56, 0), top)
+local carried = panel("TextLabel", "Collected", Color3.fromRGB(70, 140, 230), UDim2.fromScale(0.34, 1), UDim2.fromScale(0.42, 0), top)
 style(carried, 30)
+local gemCount = panel("TextLabel", "Gems", Color3.fromRGB(125, 90, 215), UDim2.fromScale(0.22, 1), UDim2.fromScale(0.78, 0), top)
+style(gemCount, 30)
 
 -- Right side, above the mobile jump button: egg and rebirth
 local actions = make("Frame", {
@@ -285,6 +287,7 @@ local function refresh()
 	local rebirths = player:GetAttribute("Rebirths") or 0
 	local amount = player:GetAttribute("Carried") or 0
 	coins.Text = short(player:GetAttribute("Coins") or 0)
+	gemCount.Text = short(player:GetAttribute("Gems") or 0)
 	carried.Text = amount .. "/" .. (player:GetAttribute("BagSize") or Config.Orbs.MaxCarried)
 	local mergeTier = player:GetAttribute("MergeTier") or 0
 	local ready = mergeTier > 0
@@ -332,8 +335,8 @@ local function buyContext()
 		end
 	end
 	for index, island in Config.Islands do
-		if rebirths >= island.Rebirths then
-			if island.Rebirths >= Config.OriginRank(best) then
+		if Config.IsIslandUnlocked(rebirths, island.Key) then
+			if Config.GetIslandRequiredRebirths(island.Key) >= Config.OriginRank(best) then
 				best = index
 			end
 			local model = world.Islands:FindFirstChild(island.Key)
@@ -613,8 +616,8 @@ do
 		style(row, 16)
 		row.Activated:Connect(function()
 			pop(row)
-			local needed = island and island.Rebirths or 0
-			if (player:GetAttribute("Rebirths") or 0) < needed then
+			if island and not Config.IsIslandUnlocked(player:GetAttribute("Rebirths") or 0, island.Key) then
+				local needed = Config.GetIslandRequiredRebirths(island.Key)
 				play("Error")
 				shake(row)
 				showToast(island.Key .. " needs " .. needed .. (if needed == 1 then " Rebirth" else " Rebirths"), Color3.fromRGB(255, 130, 130))
@@ -741,7 +744,7 @@ do
 		ui.placeBanner()
 		for index, row in entries do
 			local island = placeFor(index)
-			local locked = island ~= nil and rebirths < island.Rebirths
+			local locked = island ~= nil and not Config.IsIslandUnlocked(rebirths, island.Key)
 			local name = if index == 0 then look.HubName else island.Key
 			row.Text = if locked then "🔒 " .. name else name
 			row.BackgroundColor3 = if locked then Config.Theme.Grey elseif island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)

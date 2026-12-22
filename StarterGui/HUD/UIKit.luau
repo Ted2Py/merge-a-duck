@@ -606,7 +606,7 @@ local function apply(ui)
 		shadow(button)
 		shine(button)
 	end
-	for name, icon in { Coins = "Coins", Collected = "Bag" } do
+	for name, icon in { Coins = "Coins", Collected = "Bag", Gems = "Gem" } do
 		local label = gui.TopBar[name]
 		badge(label, icon, true)
 		shadow(label)

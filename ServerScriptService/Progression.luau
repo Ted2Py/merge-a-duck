@@ -373,18 +373,33 @@ function Progression.islandModel(island)
 	return workspace.World.Islands[island.Key]
 end
 
+function Progression.IsIslandUnlocked(rebirths, islandId)
+	return Config.IsIslandUnlocked(rebirths, islandId)
+end
+
+-- on the island itself, or on its bridge past the gate (never anywhere else)
+local function trespassing(island, position)
+	local model, lock = Progression.islandModel(island), Config.IslandLock
+	local flat = Vector3.new(1, 0, 1)
+	local at, ground, gate = position * flat, model.Ground, model.Gate
+	local centre = ground.Position * flat
+	if (at - centre).Magnitude <= ground.Size.Y / 2 + lock.Margin then
+		return true
+	end
+	local out = gate.Position * flat
+	local along = at:Dot(out.Unit)
+	return along > out.Magnitude + lock.PastGate
+		and along < centre.Magnitude
+		and (at - out.Unit * along).Magnitude <= gate.Size.X / 2 + lock.BridgeMargin
+end
+
 -- The client opens the gate for players who qualify; this is the real check.
 function Progression.checkGate(player, session, root)
 	for _, island in Config.Islands do
-		if session.data.rebirths < island.Rebirths then
-			local gate = Progression.islandModel(island).Gate
-			-- how far past the gate you are, along the line from the hub to it
-			local out = gate.Position * Vector3.new(1, 0, 1)
-			if root.Position:Dot(out.Unit) > out.Magnitude + 1.5 then
-				local spawnPad = workspace.World.CentralHub.SpawnLocation
-				player.Character:PivotTo(spawnPad.CFrame + Vector3.new(0, 4, 0))
-				hooks.feedback(player, "Error", 0, island.Name .. " needs " .. island.Rebirths .. " rebirth(s)", "Rebirth")
-			end
+		if not Progression.IsIslandUnlocked(session.data.rebirths, island.Key) and trespassing(island, root.Position) then
+			local spawnPad = workspace.World.CentralHub.SpawnLocation
+			player.Character:PivotTo(spawnPad.CFrame + Vector3.new(0, 4, 0))
+			hooks.feedback(player, "Error", 0, island.Name .. " needs " .. Config.GetIslandRequiredRebirths(island.Key) .. " rebirth(s)", "Rebirth")
 		end
 	end
 end

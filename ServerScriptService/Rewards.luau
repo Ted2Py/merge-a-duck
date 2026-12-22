@@ -96,7 +96,7 @@ local function draw(state, rebirths)
 			showing = showing or slot.key == quest.Key
 		end
 		local island = Config.Islands[quest.Island or 0]
-		local locked = island ~= nil and rebirths < island.Rebirths
+		local locked = island ~= nil and not Config.IsIslandUnlocked(rebirths, island.Key)
 		if not showing and not locked and not (quest.Once and state.done[quest.Key]) then
 			state.next = index + 1
 			return { key = quest.Key, n = 0, cycle = (index - 1) // #pool }

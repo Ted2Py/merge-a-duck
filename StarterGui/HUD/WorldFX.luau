@@ -90,14 +90,14 @@ return function(ui)
 			)
 
 			if rebirths then
-				local open = rebirths >= island.Rebirths
+				local open = Config.IsIslandUnlocked(rebirths, island.Key)
 				local gate = islands[island.Key].Gate
 				gate.CanCollide = not open
 				gate.Transparency = if open then 1 else 0.2
 				local sign = gate.Sign.TextLabel
 				sign.Text = if open
 					then string.upper(island.Name) .. "\nUNLOCKED"
-					else "LOCKED\n" .. string.upper(island.Name) .. "\nNeeds " .. island.Rebirths .. (if island.Rebirths == 1 then " Rebirth" else " Rebirths")
+					else "LOCKED\n" .. string.upper(island.Name) .. "\nNeeds " .. Config.GetIslandRequiredRebirths(island.Key) .. (if Config.GetIslandRequiredRebirths(island.Key) == 1 then " Rebirth" else " Rebirths")
 				local pill = Config.SignPill
 			gate.Sign.Size = UDim2.fromScale(pill.GateSize.X, pill.GateSize.Y)
 			plaque(sign, if open then pill.OpenTrim else pill.Trim, pill.GateDistance)
@@ -258,24 +258,15 @@ return function(ui)
 			if not player:GetAttribute("Tutorial") then
 				return nil
 			end
-			local done = string.split(player:GetAttribute("TutorialDone") or "", ",")
-			for _, step in Config.Tutorial.Steps do
-				if not table.find(done, step.Key) then
-					if step.Key == "Collect" and floor then
-						return floor.Position + Vector3.new(0, floor.Size.Y / 2 + 0.3, 0)
-					elseif step.Key == "Explore" then
-						local best
-						local crystals = world:FindFirstChild("Crystals")
-						for _, model in crystals and crystals:GetChildren() or {} do
-							local main = model.PrimaryPart
-							if main and string.find(model.Name, Config.Meadow.Key) and (not best or (main.Position - root.Position).Magnitude < (best - root.Position).Magnitude) then
-								best = main.Position
-							end
-						end
-						return best
-					end
-					return nil
-				end
+			-- HubPanel decides what the player needs next
+			local want = player:GetAttribute("TutorialGoal")
+			if want == "Plot" and floor then
+				return floor.Position + Vector3.new(0, floor.Size.Y / 2 + 0.3, 0)
+			elseif want == "Sell" then
+				local hub = world:FindFirstChild("CentralHub")
+				local ring = hub and hub:FindFirstChild("SellRing")
+				local pad = ring and ring:FindFirstChild("SellPad")
+				return pad and pad.Position
 			end
 			return nil
 		end

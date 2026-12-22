@@ -227,7 +227,7 @@ return function(ui)
 		local perk = player:GetAttribute("PerkMutation")
 		for _, island in islands do
 			local place, have = island.place, 0
-			local locked = rebirths < place.Rebirths
+			local locked = not Config.IsIslandUnlocked(rebirths, place.Key)
 			local egg = place.EggName or "Meadow Egg"
 			local odds = Config.MutationOdds(Config.MutationBoost(place.MutationBoost, perk))
 			for finish, slot in island.slots do
@@ -249,7 +249,7 @@ return function(ui)
 					slot.hint.TextColor3 = Config.Tiers[tier].Color
 				else
 					slot.hint.Text = if locked
-						then "🔒 Rebirth " .. place.Rebirths
+						then "🔒 Rebirth " .. Config.GetIslandRequiredRebirths(place.Key)
 						elseif finish == 0 then "Hatch " .. Config.A(egg)
 						else percent(odds[finish]) .. " from " .. egg
 					slot.hint.TextColor3 = Color3.fromRGB(200, 205, 225)
