@@ -96,8 +96,9 @@ return function(ui)
 		local color = Color3.new(1, 1, 1)
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
-		for _, island in Config.Islands do
-			local ground = islands[island.Key]:FindFirstChild("Ground")
+		for index = 0, #Config.Islands do
+			local island = Config.Place(index)
+			local ground = islands:FindFirstChild(island.Key) and islands[island.Key]:FindFirstChild("Ground")
 			if root and ground and (root.Position - ground.Position).Magnitude < 34 then
 				color = island.Tint
 			end
@@ -142,12 +143,12 @@ return function(ui)
 		local markers = {}
 
 		-- an arrow centred on the target's X/Z, just clear of whatever sign is under it
-		local function marker(x, z, signTop, color)
+		local function marker(x, z, signTop, color, baseY)
 			local spot = Instance.new("Part")
 			spot.Anchored, spot.CanCollide, spot.CanQuery, spot.CanTouch = true, false, false, false
 			spot.Transparency = 1
 			spot.Size = Vector3.new(6, 1, 6)
-			spot.Position = Vector3.new(x, 1, z)
+			spot.Position = Vector3.new(x, baseY or 1, z)
 			spot.Parent = folder
 			local sparkle = Instance.new("ParticleEmitter")
 			sparkle.Color = ColorSequence.new(color)
@@ -183,7 +184,7 @@ return function(ui)
 		marker(pad.Position.X, pad.Position.Z, topOf(pad, "Label"), Color3.fromRGB(255, 220, 60))
 		-- the hub egg also has the odds board (4 studs tall) above its name
 		local eggTop = math.max(topOf(egg, "Label"), egg.Position.Y + Config.WorldText.OddsHeight + 2)
-		marker(egg.Position.X, egg.Position.Z, eggTop, Color3.fromRGB(120, 230, 255))
+		marker(egg.Position.X, egg.Position.Z, eggTop, Color3.fromRGB(120, 230, 255), egg.Position.Y - 6)
 		for _, island in Config.Islands do
 			local gate = islands:WaitForChild(island.Key):WaitForChild("Gate")
 			marker(gate.Position.X, gate.Position.Z, topOf(gate, "Sign"), island.Color)

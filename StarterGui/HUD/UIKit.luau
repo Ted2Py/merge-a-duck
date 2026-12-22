@@ -386,7 +386,121 @@ local function motion(ui)
 	end
 end
 
-return function(ui)
+-- Building blocks every popup window shares. Added before the panels build.
+local function kit(ui)
+	local make, style, panel, gui = ui.make, ui.style, ui.panel, ui.gui
+	local popup = Config.Popup
+
+	-- the outline named "Border" stops dress() adding its own
+	local function edge(object, color, thickness)
+		local line = object:FindFirstChild("Border") or Instance.new("UIStroke")
+		line.Name = "Border"
+		line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		line.Color = color
+		line.Thickness = thickness
+		line.Parent = object
+		return line
+	end
+	ui.edge = edge
+
+	function ui.card(parent, order, height)
+		local card = make("Frame", { Size = UDim2.new(1, -10, 0, height or 0), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = order }, parent)
+		make("UICorner", { CornerRadius = UDim.new(0, 12) }, card)
+		edge(card, popup.Slate, 2.5)
+		return card
+	end
+
+	-- white outlined text; centred unless an alignment is given
+	function ui.label(parent, position, size, maxSize, alignment)
+		local label = make("TextLabel", { Position = position, Size = size, BackgroundTransparency = 1, TextXAlignment = alignment or Enum.TextXAlignment.Center, Text = "" }, parent)
+		style(label, maxSize)
+		return label
+	end
+
+	-- a rounded progress bar; returns the fill
+	function ui.bar(parent, position, size)
+		local track = make("Frame", { Name = "Track", Position = position, Size = size, BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, parent)
+		track:SetAttribute("Plain", true)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+		edge(track, popup.Slate, 1.5)
+		local fill = make("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = Config.Theme.Emerald, BorderSizePixel = 0 }, track)
+		fill:SetAttribute("Plain", true)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+		return fill, track
+	end
+
+	function ui.claimButton(parent, position, size)
+		local button = panel("TextButton", "Claim", Config.Theme.Grey, size, position, parent)
+		style(button, 22)
+		return button
+	end
+
+	-- state: "ready" (glowing emerald), "claimed" (muted tick) or "waiting"
+	local pulses = {}
+	function ui.claimState(button, state, text)
+		local line = edge(button, popup.Slate, 2.5)
+		pulses[button] = pulses[button] or TweenService:Create(line, TweenInfo.new(popup.GlowSeconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.75 })
+		if state == "ready" then
+			button.Text = text or "CLAIM!"
+			button.BackgroundColor3 = Config.Theme.Emerald
+			line.Color, line.Thickness = popup.Glow, 3.5
+			pulses[button]:Play()
+		else
+			pulses[button]:Cancel()
+			line.Transparency = 0
+			line.Color, line.Thickness = popup.Slate, 2.5
+			button.Text = if state == "claimed" then "✔ CLAIMED" else text
+			button.BackgroundColor3 = if state == "claimed" then popup.Claimed else Config.Theme.Grey
+		end
+		button.TextTransparency = if state == "claimed" then 0.35 else 0
+	end
+
+	-- a scrolling area below `top` pixels
+	function ui.scroller(parent, name, top)
+		local list = make("ScrollingFrame", { Name = name, Position = UDim2.fromOffset(0, top), Size = UDim2.new(1, 0, 1, -top), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, parent)
+		return list
+	end
+
+	-- a full-width block that holds equal cards in rows
+	function ui.grid(parent, order, columns, height)
+		local holder = make("Frame", { Name = "Grid", Size = UDim2.new(1, -10, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order }, parent)
+		make("UIPadding", { PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 3) }, holder)
+		make("UIGridLayout", { CellSize = UDim2.new(1 / columns, -6, 0, height), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, holder)
+		return holder
+	end
+
+	-- header bar with a big X, then a scrolling list
+	function ui.window(name, title)
+		local frame = panel("Frame", name, Config.Theme.Window, UDim2.fromScale(popup.Size.X, popup.Size.Y), UDim2.fromScale(0.5, 0.5), gui)
+		frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		frame.Visible = false
+		frame.ZIndex = 6
+		frame.UICorner.CornerRadius = UDim.new(0, 16)
+		local padding = frame:FindFirstChildOfClass("UIPadding")
+		padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+		padding.PaddingTop, padding.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
+		edge(frame, popup.Slate, 3.5)
+		make("UISizeConstraint", { MinSize = popup.Min, MaxSize = popup.Max }, frame)
+
+		local header = make("Frame", { Name = "Header", Size = UDim2.new(1, 0, 0, popup.HeaderHeight), BackgroundColor3 = popup.Headers[name:gsub("Window$", "")] or Config.Theme.Card, BorderSizePixel = 0 }, frame)
+		make("UICorner", { CornerRadius = UDim.new(0, 12) }, header)
+		edge(header, popup.Slate, 2.5)
+		local titleLabel = ui.label(header, UDim2.new(0, 48, 0, 5), UDim2.new(1, -96, 1, -10), 28)
+		titleLabel.Text = title
+
+		local close = panel("TextButton", "Close", Color3.fromRGB(230, 60, 70), UDim2.fromOffset(popup.HeaderHeight - 6, popup.HeaderHeight - 6), UDim2.new(1, -3, 0, 3), frame)
+		close.AnchorPoint = Vector2.new(1, 0)
+		close.Text = "X"
+		style(close, 30)
+		close.Activated:Connect(function()
+			ui.play("Collect")
+			ui.setOpen(frame, false)
+		end)
+		return frame, ui.scroller(frame, "List", popup.HeaderHeight + 6)
+	end
+end
+
+local function apply(ui)
 	local gui = ui.gui
 	motion(ui)
 	layout(gui)
@@ -424,3 +538,5 @@ return function(ui)
 		shadow(label)
 	end
 end
+
+return { kit = kit, apply = apply }

@@ -188,6 +188,25 @@ function builders.Halo(d)
 	d.ring(y, -0.45, 0.72, 0.16, 16, Color3.fromRGB(255, 220, 80))
 end
 
+-- a ring of ice spikes; it widens to sit around a tier's gold crown
+function builders.IceCrown(d)
+	local radius = if d.crowned then 0.9 else 0.56
+	local y = if d.crowned then 1.95 else 2.08
+	for i = 1, 6 do
+		local angle = i / 6 * math.pi * 2
+		local tall = if i % 2 == 0 then 0.62 else 0.42
+		d.block(math.sin(angle) * radius, y + tall / 2 - 0.1, -0.45 + math.cos(angle) * radius, 0.18, tall, 0.18, Color3.fromRGB(190, 240, 255), CFrame.Angles(math.cos(angle) * 0.3, math.rad(45), -math.sin(angle) * 0.3), Enum.Material.Neon)
+	end
+end
+
+-- three leaves fanned over the back of the head, with a small bud
+function builders.LeafCrest(d)
+	for _, side in { -1, 0, 1 } do
+		d.oval(side * 0.42, 2.12 - math.abs(side) * 0.16, 0.12, 0.34, 0.12, 0.95, Color3.fromRGB(50, 190, 80), CFrame.Angles(-0.65, -side * 0.5, side * 0.25))
+	end
+	d.ball(0, 2.02, -0.14, 0.24, Color3.fromRGB(255, 225, 80), Enum.Material.Neon)
+end
+
 -- Call after the duck has been scaled and placed. floorTop is the plot floor
 -- height. preview = only the accessories (used by the Duck Index).
 function DuckBuilder.decorate(model, tier, floorTop, preview, origin)

@@ -4,6 +4,29 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.GameConfig)
 
 local PlayerData = {}
+PlayerData.backfilled = {} -- [userId] = Gems just paid for old rebirths
+
+-- Saves from before Gems existed are owed them for every past rebirth. Gems
+-- already held or spent count against that, and it only ever runs once.
+local function backfillGems(userId, data)
+	if data.gemsBackfilled then
+		return
+	end
+	local owed = 0
+	for rebirth = 1, data.rebirths or 0 do
+		owed += Config.GemReward(rebirth)
+	end
+	for key, level in data.upgrades do
+		local upgrade = Config.GemUpgrades[key]
+		owed -= if upgrade then upgrade.Cost * level else 0
+	end
+	local grant = owed - data.gems
+	if grant > 0 then
+		data.gems += grant
+		PlayerData.backfilled[userId] = grant
+	end
+	data.gemsBackfilled = true
+end
 
 local function getStore()
 	return DataStoreService:GetDataStore(Config.Data.StoreName)
@@ -48,6 +71,8 @@ local function defaults()
 		dex = {}, -- every duck number (rarity + island + mutation) ever owned
 		gems = 0, -- from rebirths
 		upgrades = {}, -- [upgrade key] = level bought with gems
+		bag = 0, -- backpack level bought with coins
+		gemsBackfilled = false, -- past rebirths have been paid their Gems
 	}
 end
 
@@ -73,6 +98,7 @@ function PlayerData.load(userId)
 	if #data.ducks == 0 then
 		data.ducks = { Config.StarterDuckTier }
 	end
+	backfillGems(userId, data)
 	return data, true
 end
 

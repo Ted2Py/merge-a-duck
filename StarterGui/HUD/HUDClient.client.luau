@@ -228,7 +228,7 @@ local function refresh()
 	local rebirths = player:GetAttribute("Rebirths") or 0
 	local amount = player:GetAttribute("Carried") or 0
 	coins.Text = short(player:GetAttribute("Coins") or 0)
-	carried.Text = amount .. "/" .. Config.Orbs.MaxCarried
+	carried.Text = amount .. "/" .. (player:GetAttribute("BagSize") or Config.Orbs.MaxCarried)
 	local mergeTier = player:GetAttribute("MergeTier") or 0
 	local ready = mergeTier > 0
 	mergeButton.Text = if ready then "MERGE\n3 " .. Config.Tiers[mergeTier].Name else "MERGE\nneed " .. Config.Merge.Required
@@ -265,9 +265,19 @@ local function buyContext()
 	end
 	local rebirths = player:GetAttribute("Rebirths") or 0
 	local best = 0
+	local meadow = world.Islands:FindFirstChild(Config.Meadow.Key)
+	local meadowGround = meadow and meadow:FindFirstChild("Ground")
+	if meadowGround then
+		local away = root.Position - meadowGround.Position
+		if Vector2.new(away.X, away.Z).Magnitude < Config.BuyButton.IslandRadius then
+			return 0
+		end
+	end
 	for index, island in Config.Islands do
 		if rebirths >= island.Rebirths then
-			best = index -- islands are listed in unlock order
+			if island.Rebirths >= Config.OriginRank(best) then
+				best = index
+			end
 			local model = world.Islands:FindFirstChild(island.Key)
 			local ground = model and model:FindFirstChild("Ground")
 			if ground then
@@ -449,6 +459,8 @@ function ui.eggCard(name, offsetY)
 	return result
 end
 
+local UIKit = require(gui:WaitForChild("UIKit"))
+UIKit.kit(ui) -- popup building blocks, used by every panel
 require(gui:WaitForChild("ShopPanel"))(ui)
 require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, index, gifts, music
 require(gui:WaitForChild("RewardsPanel"))(ui) -- quests and daily rewards
@@ -456,14 +468,16 @@ require(gui:WaitForChild("WorldFX"))(ui) -- islands, bobbing, hatch animation
 -- Rebirth unlocks: island fast-travel pills, Auto-Hatch and Multi-Hatch
 do
 	local unlocks = Config.Unlocks
-	local travelRow = make("Frame", { Name = "Travel", AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Size = UDim2.fromOffset(252, 28), Visible = false }, gui)
-	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, travelRow)
+	-- two rows of pills: spawn, the Meadow and the five locked islands
+	local travelRow = make("Frame", { Name = "Travel", AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Size = UDim2.fromOffset(236, 52), Visible = false }, gui)
+	make("UIGridLayout", { CellSize = UDim2.fromOffset(56, 24), CellPadding = UDim2.fromOffset(4, 4), FillDirectionMaxCells = 4, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, travelRow)
 	local pills = {}
-	for index = 0, #Config.Islands do
-		local island = Config.Islands[index]
+	for index = -1, #Config.Islands do
+		local island = if index == -1 then Config.Meadow else Config.Islands[index]
 		local color = if island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)
 		local pill = panel("TextButton", "Go" .. index, color, UDim2.fromOffset(60, 28), UDim2.new(), travelRow)
-		pill.LayoutOrder = index
+		-- listed in unlock order
+		pill.LayoutOrder = if index == 0 then -2 elseif index == -1 then -1 else island.Rebirths
 		pill.Text = if island then island.Name:match("^%S+") else "Spawn"
 		style(pill, 15)
 		pill.Activated:Connect(function()
@@ -497,7 +511,7 @@ do
 		local rebirths = player:GetAttribute("Rebirths") or 0
 		travelRow.Visible = rebirths >= unlocks.FastTravel
 		for index, pill in pills do
-			local island = Config.Islands[index]
+			local island = if index == -1 then Config.Meadow else Config.Islands[index]
 			pill.Visible = not island or rebirths >= island.Rebirths
 		end
 		autoButton.Visible = rebirths >= unlocks.AutoHatch
@@ -592,29 +606,23 @@ do
 	end)
 end
 
-require(gui:WaitForChild("UIKit"))(ui) -- shared look, applied last
+UIKit.apply(ui) -- shared look, applied last
 
--- Marker over your own plot
-local marker
+-- your own plot's nameplate is green on your screen
 local function markPlot()
 	local index = player:GetAttribute("PlotIndex")
 	if not index then
 		return
 	end
-	if marker then
-		marker:Destroy()
+	local floor = workspace:WaitForChild("World"):WaitForChild("Plots"):WaitForChild("Plot" .. index):WaitForChild("Floor")
+	local label = floor:WaitForChild("Nameplate"):WaitForChild("Label")
+	local function paint()
+		if label.TextColor3 ~= Config.Nameplate.Own then
+			label.TextColor3 = Config.Nameplate.Own
+		end
 	end
-	local plot = workspace:WaitForChild("World"):WaitForChild("Plots"):WaitForChild("Plot" .. index)
-	marker = make("BillboardGui", {
-		Name = "YourPlot",
-		Adornee = plot:WaitForChild("Floor"),
-		Size = UDim2.fromScale(10, 2),
-		StudsOffsetWorldSpace = Vector3.new(0, 8, 0),
-		ResetOnSpawn = false,
-	}, gui.Parent)
-	local label = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "YOUR PLOT" }, marker)
-	style(label, 100)
-	label.TextColor3 = Color3.fromRGB(120, 255, 140)
+	label:GetPropertyChangedSignal("TextColor3"):Connect(paint)
+	paint()
 end
 player:GetAttributeChangedSignal("PlotIndex"):Connect(markPlot)
-markPlot()
+task.spawn(markPlot)

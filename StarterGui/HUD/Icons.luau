@@ -126,15 +126,6 @@ end
 function draw.Egg(f)
 	egg(f, CREAM, GOLD)
 end
-function draw.EggVolcano(f)
-	egg(f, Color3.fromRGB(255, 125, 60), CREAM)
-end
-function draw.EggGalaxy(f)
-	egg(f, Color3.fromRGB(150, 105, 240), CREAM)
-end
-function draw.EggCloud(f)
-	egg(f, Color3.fromRGB(225, 245, 255), BLUE)
-end
 function draw.Merge(f) -- two small ones join into a big one
 	shape(f, 34, 60, 12, 38, WHITE, 0.5, 40)
 	shape(f, 66, 60, 12, 38, WHITE, 0.5, -40)
@@ -193,8 +184,19 @@ function Icons.draw(name, holder)
 	-- uploaded art wins; the drawing below is the fallback
 	local key = ALIAS[name] or name
 	local image = Config.HudImages[key]
-	if (not image or image == "") and string.sub(key, 1, 3) == "Egg" then
-		image = Config.HudImages.Egg
+	local tint, island
+	if string.sub(key, 1, 3) == "Egg" then
+		local which = if key == "Egg" then "Meadow" else string.sub(key, 4)
+		for _, entry in Config.Islands do
+			if entry.Key == which then
+				island = entry
+			end
+		end
+		image = Config.EggImages[which]
+		if not image or image == "" then
+			image = Config.HudImages.Egg
+			tint = island and island.Color:Lerp(Color3.new(1, 1, 1), 0.2)
+		end
 	end
 	if image and string.match(image, "^rbxassetid://%d+") then
 		local picture = Instance.new("ImageLabel")
@@ -204,11 +206,18 @@ function Icons.draw(name, holder)
 		picture.BackgroundTransparency = 1
 		picture.ScaleType = Enum.ScaleType.Fit
 		picture.Image = image
+		if tint then
+			picture.ImageColor3 = tint
+		end
 		picture.ZIndex = holder.ZIndex
 		picture.Parent = holder
 		return
 	end
-	draw[name](holder)
+	if island then
+		egg(holder, island.Color, CREAM)
+	else
+		draw[name](holder)
+	end
 end
 
 -- An empty, see-through frame to draw into

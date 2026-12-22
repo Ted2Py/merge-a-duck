@@ -6,7 +6,7 @@ local Config = require(ReplicatedStorage.GameConfig)
 
 local Crystals = {}
 local random = Random.new()
-local nodes = {} -- { island, position, model }
+local nodes = {} -- { island (number, 0 = Meadow), position, model }
 local orbFolder
 
 local function crystalPart(model, size, cframe, color)
@@ -30,7 +30,8 @@ function Crystals.build()
 	local folder = Instance.new("Folder")
 	folder.Name = "Crystals"
 	folder.Parent = world
-	for index, island in Config.Islands do
+	for index = 0, #Config.Islands do
+		local island = Config.Place(index)
 		local ground = world.Islands[island.Key].Ground
 		local top = ground.Position.Y + ground.Size.X / 2 -- a cylinder lying on its side
 		local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
@@ -62,7 +63,7 @@ function Crystals.update(player, session, root, golden)
 	local settings = Config.Crystals
 	session.crystals = session.crystals or {}
 	for number, node in nodes do
-		local island = Config.Islands[node.island]
+		local island = Config.Place(node.island)
 		if session.data.rebirths >= island.Rebirths
 			and os.clock() >= (session.crystals[number] or 0)
 			and (root.Position - node.position).Magnitude <= settings.TriggerRadius
@@ -116,7 +117,7 @@ end
 
 function Crystals.dropCoin(index)
 	local settings = Config.MegaCoin
-	local island = Config.Islands[index]
+	local island = Config.Place(index)
 	local ground = workspace.World.Islands[island.Key].Ground
 	local top = ground.Position.Y + ground.Size.X / 2
 	local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
@@ -164,7 +165,7 @@ function Crystals.touchCoin(player, session, root, golden)
 	if not coin or coin.taken[player.UserId] then
 		return false
 	end
-	local island = Config.Islands[coin.island]
+	local island = Config.Place(coin.island)
 	local away = root.Position - coin.position
 	if session.data.rebirths < island.Rebirths or Vector2.new(away.X, away.Z).Magnitude > settings.Radius or math.abs(away.Y) > settings.Size + 4 then
 		return false

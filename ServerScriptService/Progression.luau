@@ -27,7 +27,7 @@ end
 -- ---------- hatch announcements ----------
 function Progression.announce(player, tier, plotIndex, mutation)
 	local rare = Config.Mutations[mutation]
-	if tier < Config.Announce.MinTier and not rare then
+	if tier < Config.Announce.MinTier and not (rare and rare.Announce) then
 		return
 	end
 	-- wait for the hatch animation so the banner doesn't spoil it
@@ -223,6 +223,27 @@ function Progression.buyUpgrade(player, key)
 		data.upgrades[key] = level + 1
 		hooks.publish(player)
 		hooks.feedback(player, "Perk", 0, upgrade.Name .. " level " .. (level + 1) .. "!")
+	end
+end
+
+-- ---------- backpack (coins) ----------
+function Progression.buyBag(player)
+	local session = hooks.getSession(player)
+	if not session or os.clock() - (session.lastBag or 0) < Config.ShopCooldown then
+		return
+	end
+	session.lastBag = os.clock()
+	local data = session.data
+	local cost = Config.Backpack.Costs[data.bag + 1]
+	if not cost then
+		hooks.feedback(player, "Error", 0, "Your backpack is maxed out", "Shop")
+	elseif data.coins < cost then
+		hooks.feedback(player, "Error", 0, "Need " .. (cost - data.coins) .. " more coins", "Shop")
+	else
+		data.coins -= cost
+		data.bag += 1
+		hooks.publish(player)
+		hooks.feedback(player, "Perk", cost, "Backpack holds " .. Config.BagSize(data) .. " orbs!")
 	end
 end
 

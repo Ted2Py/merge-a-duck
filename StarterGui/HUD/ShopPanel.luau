@@ -26,54 +26,53 @@ return function(ui)
 	oddsButton.Text = "EGG\nODDS"
 	style(oddsButton, 18)
 
-	local window = panel("Frame", "ShopWindow", Config.Theme.Window, UDim2.fromScale(0.56, 0.74), UDim2.fromScale(0.5, 0.53), gui)
-	window.AnchorPoint = Vector2.new(0.5, 0.5)
-	window.Visible = false
-	window.ZIndex = 6
-	window.UICorner.CornerRadius = UDim.new(0, 16)
-	make("UISizeConstraint", { MinSize = Vector2.new(290, 230), MaxSize = Vector2.new(460, 480) }, window)
+	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local window, list = ui.window("ShopWindow", "SHOP")
+	local top = Config.Popup.HeaderHeight + 6
 	local function tab(name, text, x)
-		local button = panel("TextButton", name, Color3.fromRGB(235, 80, 130), UDim2.new(0.5, -28, 0, 34), UDim2.new(x, if x > 0 then -20 else 0, 0, 0), window)
+		local button = panel("TextButton", name, Color3.fromRGB(235, 80, 130), UDim2.new(0.5, -5, 0, 34), UDim2.new(x, if x > 0 then 3 else 2, 0, top), window)
 		button.Text = text
 		style(button, 22)
 		return button
 	end
 	local itemsTab = tab("ItemsTab", "ITEMS", 0)
 	local skinsTab = tab("SkinsTab", "SKINS", 0.5)
-	local close = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromOffset(40, 34), UDim2.fromScale(1, 0), window)
-	close.AnchorPoint = Vector2.new(1, 0)
-	close.Text = "X"
-	style(close, 22)
+	list.Position = UDim2.fromOffset(0, top + 40)
+	list.Size = UDim2.new(1, 0, 1, -(top + 40))
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, list)
 
-	local list = make("ScrollingFrame", {
-		Name = "List",
-		Position = UDim2.fromOffset(0, 40),
-		Size = UDim2.new(1, 0, 1, -40),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 6,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-	}, window)
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
-
-	local function text(parent, properties, maxSize)
-		properties.BackgroundTransparency = 1
-		properties.TextXAlignment = Enum.TextXAlignment.Left
-		local label = make("TextLabel", properties, parent)
-		style(label, maxSize)
-		return label
+	-- an equal tile: icon, name, a line about it and one button
+	local function tile(parent, order, icon)
+		local card = ui.card(parent, order)
+		local holder = Icons.holder(card, UDim2.new(0.5, 0, 0, 28), UDim2.fromOffset(40, 40))
+		Icons.draw(icon, holder)
+		local name = ui.label(card, UDim2.fromOffset(4, 50), UDim2.new(1, -8, 0, 22), 20)
+		local about = ui.label(card, UDim2.fromOffset(6, 73), UDim2.new(1, -12, 0, 40), 14)
+		about.TextWrapped = true
+		local button = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(1, -16, 0, 38), UDim2.new(0, 8, 1, -46), card)
+		style(button, 20)
+		return card, name, about, button, holder
 	end
 
+	local itemGrid = ui.grid(list, 1, 2, 164)
+	local ICONS = { DoubleCoins = "Coins", AutoCollect = "Bag", CoinPack = "Coins", LuckBoost = "Clover" }
 	local cards = {}
 	for key, item in Config.Shop do
-		local card = make("Frame", { Name = key, Size = UDim2.new(1, -10, 0, 74), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = item.Order }, list)
-		make("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
-		text(card, { Position = UDim2.new(0, 10, 0, 4), Size = UDim2.new(0.66, -10, 0, 24), Text = item.Name }, 22)
-		local about = text(card, { Position = UDim2.new(0, 10, 0, 28), Size = UDim2.new(0.66, -10, 0, 44), TextWrapped = true }, 14)
-		local buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.32, 0, 0, 46), UDim2.new(0.66, 0, 0, 14), card)
-		style(buy, 20)
+		local card, name, about, buy
+		if key == "LuckBoost" then
+			-- full width: its odds have to be readable next to the button
+			card = ui.card(list, 2, 128)
+			local holder = Icons.holder(card, UDim2.fromOffset(30, 30), UDim2.fromOffset(40, 40))
+			Icons.draw(ICONS[key], holder)
+			name = ui.label(card, UDim2.fromOffset(58, 8), UDim2.new(0.64, -60, 0, 26), 21, Enum.TextXAlignment.Left)
+			about = ui.label(card, UDim2.fromOffset(12, 54), UDim2.new(1, -24, 0, 68), 14, Enum.TextXAlignment.Left)
+			about.TextWrapped = true
+			buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.34, -8, 0, 40), UDim2.new(0.66, 0, 0, 8), card)
+			style(buy, 20)
+		else
+			card, name, about, buy = tile(itemGrid, item.Order + 1, ICONS[key])
+		end
+		name.Text = item.Name
 		cards[key] = { frame = card, about = about, buy = buy, price = item.Price }
 		buy.Activated:Connect(function()
 			ui.pop(buy)
@@ -94,6 +93,7 @@ return function(ui)
 	cards.DoubleCoins.about.Text = "Every sale pays x" .. Config.Shop.DoubleCoins.Multiplier .. " coins. Forever."
 	cards.AutoCollect.about.Text = "Orbs on your plot fly into your bag. Forever."
 	cards.CoinPack.about.Text = Config.Shop.CoinPack.Coins .. " coins right now."
+
 	local function describeBoost()
 		local boost = Config.Shop.LuckBoost
 		local rebirths = player:GetAttribute("Rebirths") or 0
@@ -106,8 +106,16 @@ return function(ui)
 		cards.LuckBoost.about.Text = boost.Duration / 60 .. " min, all eggs x" .. boost.Multiplier .. " Rare+. Basic egg: " .. table.concat(parts, ", ")
 	end
 
-	local oddsBox = make("Frame", { Name = "EggOdds", Size = UDim2.new(1, -10, 0, 296), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0, LayoutOrder = 10 }, list)
-	make("UICorner", { CornerRadius = UDim.new(0, 10) }, oddsBox)
+	local oddsBox = ui.card(list, 10, 296)
+	oddsBox.Name = "EggOdds"
+	oddsBox.BackgroundColor3 = Config.Theme.Track
+	local function text(parent, properties, maxSize)
+		properties.BackgroundTransparency = 1
+		properties.TextXAlignment = Enum.TextXAlignment.Left
+		local label = make("TextLabel", properties, parent)
+		style(label, maxSize)
+		return label
+	end
 	local oddsTitle = text(oddsBox, { Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -20, 0, 24) }, 20)
 	local rows = {}
 	for index, tier in Config.Tiers do
@@ -123,6 +131,14 @@ return function(ui)
 		mutationRows[index] = line
 	end
 
+	-- the coin backpack upgrade, first tile on the ITEMS tab
+	local bagCard, bagTitle, bagAbout, bagBuy = tile(itemGrid, 0, "Bag")
+	bagCard.Name = "Backpack"
+	bagBuy.Activated:Connect(function()
+		ui.pop(bagBuy)
+		actionRemote:FireServer("BuyBag")
+	end)
+
 	-- the same odds on a board above the egg
 	local hubCard = ui.eggCard("EggOddsBoard", Config.WorldText.OddsHeight)
 	local board = hubCard.board
@@ -131,20 +147,17 @@ return function(ui)
 	end)
 
 	-- ---------- aura skins tab ----------
-	local skinList = list:Clone()
-	skinList:ClearAllChildren()
-	skinList.Name = "SkinList"
+	local skinList = ui.scroller(window, "SkinList", top + 40)
 	skinList.Visible = false
-	skinList.Parent = window
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, skinList)
+	local skinGrid = ui.grid(skinList, 1, 2, 126)
 	local skinButtons = {}
 	for key, skin in Config.Skins do
-		local card = make("Frame", { Name = key, Size = UDim2.new(1, -10, 0, 62), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = skin.Order }, skinList)
-		make("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
-		local swatch = make("Frame", { Position = UDim2.fromOffset(10, 13), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = skin.Color, BorderSizePixel = 0 }, card)
+		local card = ui.card(skinGrid, skin.Order)
+		card.Name = key
+		local swatch = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = skin.Color, BorderSizePixel = 0 }, card)
 		make("UICorner", { CornerRadius = UDim.new(1, 0) }, swatch)
-		text(card, { Position = UDim2.fromOffset(54, 18), Size = UDim2.new(0.62, -54, 0, 26), Text = skin.Name }, 21)
-		local use = panel("TextButton", "Use", Config.Theme.Gold, UDim2.new(0.34, 0, 0, 44), UDim2.new(0.64, 0, 0, 9), card)
+		ui.label(card, UDim2.fromOffset(4, 52), UDim2.new(1, -8, 0, 22), 19).Text = skin.Name
+		local use = panel("TextButton", "Use", Config.Theme.Gold, UDim2.new(1, -16, 0, 38), UDim2.new(0, 8, 1, -46), card)
 		style(use, 19)
 		use.Activated:Connect(function()
 			ui.pop(use)
@@ -180,6 +193,13 @@ return function(ui)
 		shopButton.Text = if left > 0 then clock else "SHOP"
 		shopButton:SetAttribute("Icon", if left > 0 then "Clover" else "Shop")
 		describeBoost()
+		local level = player:GetAttribute("BagLevel") or 0
+		local size = player:GetAttribute("BagSize") or Config.Orbs.MaxCarried
+		local cost = Config.Backpack.Costs[level + 1]
+		bagTitle.Text = "Backpack " .. level .. "/" .. #Config.Backpack.Costs
+		bagAbout.Text = if cost then "Carry " .. size .. " → " .. (size + Config.Backpack.PerLevel) .. " orbs. Kept on rebirth." else "Carry " .. size .. " orbs. Maxed!"
+		bagBuy.Text = if cost then ui.short(cost) .. " coins" else "MAX"
+		bagBuy.BackgroundColor3 = if cost and (player:GetAttribute("Coins") or 0) >= cost then Config.Theme.Emerald else Config.Theme.Grey
 		local bonus = player:GetAttribute("LuckBonus")
 		local odds = Config.EggOdds(left > 0, nil, player:GetAttribute("Rebirths") or 0, bonus)
 		-- the list shows the odds of the egg the BUY button is selling
@@ -198,7 +218,9 @@ return function(ui)
 		for key, card in cards do
 			local item = Config.Shop[key]
 			card.frame.Visible = not item.PaidRandom or player:GetAttribute("PaidRandomAllowed") == true
-			card.buy.Text = if player:GetAttribute("Has_" .. key) then "OWNED" else "R$ " .. card.price
+			local owned = player:GetAttribute("Has_" .. key) == true
+			card.buy.Text = if owned then "✔ OWNED" else "R$ " .. card.price
+			card.buy.BackgroundColor3 = if owned then Config.Popup.Claimed else Config.Theme.Gold
 		end
 	end
 	ui.refresh = refresh
@@ -218,9 +240,6 @@ return function(ui)
 		task.defer(function()
 			list.CanvasPosition = Vector2.new(0, oddsBox.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y)
 		end)
-	end)
-	close.Activated:Connect(function()
-		ui.setOpen(window, false)
 	end)
 
 	-- little orbs that fly from the plot to your character (Auto-Collect)

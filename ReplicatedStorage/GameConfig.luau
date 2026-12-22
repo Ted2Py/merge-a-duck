@@ -34,7 +34,33 @@ GameConfig.Islands = {
 		Accessories = { "Wings", "Halo" }, Name = "Cloud Island", EggName = "Heaven Egg", Rebirths = 6,
 		EggCost = 200000, CostGrowth = 1.3, CoinMultiplier = 8, MutationBoost = 2,
 		Odds = { 0, 0, 0, 82, 15, 3 }, Promise = "EPIC OR BETTER!", CrystalValue = 400, Color = Color3.fromRGB(255, 215, 100), Tint = Color3.fromRGB(255, 244, 210) },
+	{ Key = "Frozen",
+		Accessories = { "IceCrown" }, Name = "Frozen Island", EggName = "Glacier Egg", Rebirths = 2,
+		EggCost = 6000, CostGrowth = 1.28, CoinMultiplier = 3,
+		Odds = { 0, 45, 40, 12, 2.4, 0.6 }, Promise = "NO COMMONS!", CrystalValue = 60, Color = Color3.fromRGB(140, 220, 255), Tint = Color3.fromRGB(215, 238, 255) },
+	{ Key = "Jungle",
+		Accessories = { "LeafCrest" }, Name = "Jungle Island", EggName = "Ancient Egg", Rebirths = 4,
+		EggCost = 60000, CostGrowth = 1.29, CoinMultiplier = 6,
+		Odds = { 0, 0, 50, 38, 9.5, 2.5 }, Promise = "RARE OR BETTER!", CrystalValue = 200, Color = Color3.fromRGB(50, 205, 110), Tint = Color3.fromRGB(220, 250, 215) },
 }
+
+-- The always-open island that holds the basic egg. It is not in the list above:
+-- its ducks count as hub ducks (origin 0) and pay x1.
+GameConfig.Meadow = { Key = "Meadow", Name = "Meadow Island", Rebirths = 0, CrystalValue = 8, Color = Color3.fromRGB(120, 225, 90), Tint = Color3.fromRGB(245, 255, 235) }
+
+-- an island by its number; 0 is the Meadow
+function GameConfig.Place(index)
+	return if index == 0 then GameConfig.Meadow else GameConfig.Islands[index]
+end
+
+-- how far along the game an island is (0 = hub or Meadow)
+function GameConfig.OriginRank(origin)
+	local island = GameConfig.Islands[origin]
+	return if island then island.Rebirths else 0
+end
+
+-- locked teaser arch behind Cloud Island
+GameConfig.World2 = { Text = "WORLD 2 — COMING SOON" }
 
 -- ============ ISLAND CRYSTALS ============
 -- Walk up to one and it bursts into orbs only you can collect. Each orb is
@@ -111,7 +137,7 @@ GameConfig.GoldenEvent = {
 	OrbMultiplier = 3,
 }
 GameConfig.Announce = {
-	MinTier = 4, -- Epic and up, and every mutation, are announced to the whole server
+	MinTier = 5, -- Legendary and up, and mutations marked Announce, go to the whole server
 	Seconds = 3.5,
 	Confetti = 40,
 }
@@ -198,6 +224,8 @@ GameConfig.Quests = {
 		{ Key = "GalaxyEggs", Text = "Hatch 3 Galaxy eggs", Stat = "HatchGalaxy", Island = 2, Goal = 3, Coins = 15000 },
 		{ Key = "BigMerges", Text = "Merge 5 times", Stat = "Merge", Goal = 5, Coins = 900 },
 		{ Key = "CloudEggs", Text = "Hatch 3 Cloud eggs", Stat = "HatchCloud", Island = 3, Goal = 3, Coins = 150000 },
+		{ Key = "FrozenEggs", Text = "Hatch 3 Glacier eggs", Stat = "HatchFrozen", Island = 4, Goal = 3, Coins = 5000 },
+		{ Key = "JungleEggs", Text = "Hatch 3 Ancient eggs", Stat = "HatchJungle", Island = 5, Goal = 3, Coins = 45000 },
 		{ Key = "BigSales", Text = "Sell 2000 coins of orbs", Stat = "Sell", Goal = 2000, Coins = 0, Tier = 3 },
 	},
 }
@@ -229,6 +257,17 @@ GameConfig.Menu = {
 }
 GameConfig.PanelMotion = { Open = 0.22, Close = 0.12, Scale = 0.85, Slide = 0.05, Backdrop = 0.55 }
 GameConfig.ActionsHeight = { Landscape = 0.5, Portrait = 0.42 } -- Buy Egg / Merge / Rebirth column
+
+-- ============ PLOT NAMEPLATES ============
+GameConfig.Nameplate = {
+	Width = 12, -- studs
+	Height = 2.2,
+	Up = 8.5, -- studs above the plot floor
+	MaxDistance = 90, -- farther nameplates are hidden
+	Owned = Color3.fromRGB(255, 255, 255),
+	Own = Color3.fromRGB(120, 255, 140), -- your own plot, on your screen
+	Empty = Color3.fromRGB(175, 182, 205),
+}
 
 -- ============ WORLD TEXT ============
 -- One look for every floating label and sign in the 3D world
@@ -518,8 +557,9 @@ GameConfig.Unlocks = {
 	-- shown on the Rebirth card as "NEW", by rebirth number
 	Names = {
 		[1] = "Fast Travel + Magnet + Volcano",
-		[2] = "Auto-Hatch",
+		[2] = "Auto-Hatch + Frozen",
 		[3] = "Hatch x2 + Galaxy",
+		[4] = "Jungle Island",
 		[5] = "Hatch x3",
 		[6] = "Cloud Island",
 	},
@@ -552,16 +592,37 @@ GameConfig.Theme = {
 	Grey = Color3.fromRGB(84, 94, 122),
 }
 
+-- ============ POPUP WINDOWS ============
+GameConfig.Popup = {
+	Size = Vector2.new(0.6, 0.86), -- share of the screen
+	Min = Vector2.new(290, 230), -- pixels
+	Max = Vector2.new(480, 500),
+	HeaderHeight = 42,
+	Slate = Color3.fromRGB(62, 74, 110), -- card and window borders
+	Claimed = Color3.fromRGB(50, 58, 86),
+	Glow = Color3.fromRGB(175, 255, 205), -- pulses round a ready CLAIM! button
+	GlowSeconds = 0.55,
+	Headers = {
+		Shop = Color3.fromRGB(235, 80, 130), Index = Color3.fromRGB(100, 110, 220), Gifts = Color3.fromRGB(240, 130, 40),
+		Quests = Color3.fromRGB(50, 175, 110), Daily = Color3.fromRGB(225, 85, 75), Rebirth = Color3.fromRGB(170, 90, 230),
+		Merge = Color3.fromRGB(255, 140, 30),
+	},
+}
+
 -- ============ HUD ART ============
 -- Paste the uploaded PNG ids here ("rbxassetid://123"). An empty string keeps
--- the drawn icon. The island eggs use Egg unless they get their own image.
+-- the drawn icon.
 -- the uploaded PNGs have a wide empty margin; this enlarges them to fill their spot
 GameConfig.HudImageZoom = 1.5
 GameConfig.HudImages = {
 	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
-	EggVolcano = "", EggGalaxy = "", EggCloud = "",
+
 }
+
+-- The picture on the BUY EGG button, by island. Paste an uploaded id to give an
+-- island its own egg; while empty, HudImages.Egg is tinted with the island colour.
+GameConfig.EggImages = { Meadow = "", Volcano = "", Frozen = "", Galaxy = "", Jungle = "", Cloud = "" }
 
 -- where the middle of the BUY / MERGE / REBIRTH column sits (share of screen
 -- height); lower in portrait so the message banners fit above it
@@ -588,7 +649,23 @@ GameConfig.GemUpgrades = {
 	Collect = { Order = 3, Name = "Auto-Collect", About = "plot orbs", MaxLevel = 3, Cost = 2,
 		Levels = { { Interval = 3, Orbs = 2 }, { Interval = 2, Orbs = 3 }, { Interval = 1.2, Orbs = 4 } } },
 	Value = { Order = 4, Name = "Orb Value", About = "+20% coins", MaxLevel = 5, Cost = 1, PerLevel = 0.20 },
+	Bag = { Order = 5, Name = "Backpack", About = "+10 orb bag", MaxLevel = 5, Cost = 1, PerLevel = 10 },
 }
+
+-- ============ BACKPACK ============
+-- The coin upgrade in the Shop. It is kept through rebirths and adds up with
+-- the Backpack Gem upgrade above. The starting size is GameConfig.Orbs.MaxCarried.
+GameConfig.Backpack = {
+	PerLevel = 10, -- more orbs carried per level
+	Costs = { 500, 2000, 8000, 30000, 100000 }, -- coins for level 1, 2, 3...
+}
+
+-- orbs the player can carry before selling
+function GameConfig.BagSize(data)
+	return GameConfig.Orbs.MaxCarried
+		+ (data.bag or 0) * GameConfig.Backpack.PerLevel
+		+ GameConfig.UpgradeLevel(data, "Bag") * GameConfig.GemUpgrades.Bag.PerLevel
+end
 
 -- ============ QUACK FRENZY ============
 GameConfig.Frenzy = {

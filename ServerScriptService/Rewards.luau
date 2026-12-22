@@ -23,13 +23,14 @@ end
 
 local function progressOf(data, slot, quest)
 	if quest.Stat == "Rebirth" then
-		return data.rebirths
+		return data.rebirths or 0
 	end
-	return slot.n
+	return slot.n or 0
 end
 
 -- The next quest in the pool that isn't already showing or used up
 local function draw(state, rebirths)
+	rebirths = rebirths or 0
 	local pool = Config.Quests.Pool
 	for index = state.next, state.next + #pool * 2 do
 		local quest = pool[(index - 1) % #pool + 1]
@@ -54,8 +55,12 @@ local function prepare(data)
 	state.slots = state.slots or {}
 	state.done = state.done or {}
 	for index = #state.slots, 1, -1 do
-		if not definition(state.slots[index].key) then
+		local slot = state.slots[index]
+		if not definition(slot.key) then
 			table.remove(state.slots, index)
+		else
+			slot.n = slot.n or 0
+			slot.cycle = slot.cycle or 0
 		end
 	end
 	while #state.slots < Config.Quests.Active do
@@ -98,7 +103,7 @@ function Rewards.progress(player, stat, amount)
 	for _, slot in data.quests.slots do
 		local quest = definition(slot.key)
 		if quest.Stat == stat then
-			slot.n += amount
+			slot.n = (slot.n or 0) + amount
 			if not slot.told and progressOf(data, slot, quest) >= scaled(quest, quest.Goal, slot.cycle) then
 				slot.told = true
 				hooks.feedback(player, "QuestReady", 0, "Quest complete! Claim your reward")
@@ -136,7 +141,7 @@ function Rewards.claimQuest(player, index)
 		data.quests.done[quest.Key] = true
 	end
 	-- the new quest takes the same place in the list
-	local nextSlot = draw(data.quests)
+	local nextSlot = draw(data.quests, data.rebirths)
 	if nextSlot then
 		data.quests.slots[index] = nextSlot
 	else

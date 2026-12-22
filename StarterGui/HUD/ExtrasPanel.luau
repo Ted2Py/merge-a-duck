@@ -47,16 +47,20 @@ return function(ui)
 	local goldenBanner = makeBanner("GoldenBanner", 1, 0.99, 0.42, 0.085) -- bottom centre, between stick and jump
 	goldenBanner.BackgroundColor3 = Color3.fromRGB(230, 160, 20)
 
-	-- narrow (portrait) screens only have free room just under the coin bar
+	-- both message banners sit under the two rows of travel pills, which hang under the coin bar
 	local function placeBanner()
 		local portrait = gui.AbsoluteSize.Y > gui.AbsoluteSize.X
-		announceBanner.Position = UDim2.fromScale(0.5, if portrait then 0.17 else 0.28)
-		announceBanner.Size = UDim2.fromScale(if portrait then 0.42 else 0.35, if portrait then 0.055 else 0.07)
-		gui.Toast.Position = UDim2.fromScale(0.5, if portrait then 0.232 else 0.4)
-		gui.Toast.Size = UDim2.fromScale(if portrait then 0.52 else 0.35, if portrait then 0.045 else 0.08)
+		local bar = gui.TopBar
+		local top = bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6 + 52 + 3
+		announceBanner.Position = UDim2.new(0.5, 0, 0, top)
+		announceBanner.Size = UDim2.fromScale(if portrait then 0.42 else 0.35, if portrait then 0.05 else 0.07)
+		local under = top + math.max(36, announceBanner.Size.Y.Scale * gui.AbsoluteSize.Y) + 2
+		gui.Toast.Position = UDim2.new(0.5, 0, 0, under)
+		gui.Toast.Size = UDim2.fromScale(if portrait then 0.34 else 0.35, if portrait then 0.037 else 0.08)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeBanner)
-	placeBanner()
+	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeBanner)
+	task.defer(placeBanner)
 
 	local bannerToken = 0
 	local function showBanner(text, color)
@@ -76,24 +80,7 @@ return function(ui)
 	ui.showBanner = showBanner
 
 	-- ---------- windows ----------
-	local function window(name, titleText)
-		local frame = panel("Frame", name, Config.Theme.Window, UDim2.fromScale(0.56, 0.74), UDim2.fromScale(0.5, 0.53), gui)
-		frame.AnchorPoint = Vector2.new(0.5, 0.5)
-		frame.Visible = false
-		frame.ZIndex = 6
-		frame.UICorner.CornerRadius = UDim.new(0, 16)
-		make("UISizeConstraint", { MinSize = Vector2.new(290, 230), MaxSize = Vector2.new(460, 480) }, frame)
-		style(make("TextLabel", { Size = UDim2.new(1, -48, 0, 32), BackgroundTransparency = 1, Text = titleText }, frame), 28)
-		local close = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromOffset(40, 34), UDim2.fromScale(1, 0), frame)
-		close.AnchorPoint = Vector2.new(1, 0)
-		close.Text = "X"
-		style(close, 22)
-		close.Activated:Connect(function()
-			ui.setOpen(frame, false)
-		end)
-		local list = make("ScrollingFrame", { Name = "List", Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 1, -40), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, frame)
-		return frame, list
-	end
+	local window = ui.window -- header bar, X and list, from UIKit
 	local function toggle(button, frame)
 		button.Activated:Connect(function()
 			ui.pop(button)
@@ -101,23 +88,22 @@ return function(ui)
 		end)
 	end
 
-	ui.window = window
-
 	-- ---------- duck index ----------
 	local indexWindow, indexList = window("IndexWindow", "DUCK INDEX")
 	toggle(indexButton, indexWindow)
 	-- taller than the other windows, so a whole card fits under the progress bar
-	indexWindow.Size = UDim2.fromScale(0.56, 0.96)
-	indexWindow.Position = UDim2.fromScale(0.5, 0.5)
+	indexWindow.Size = UDim2.fromScale(Config.Popup.Size.X, 0.96)
 	make("UIGridLayout", { CellSize = UDim2.fromOffset(126, 170), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, indexList)
 
 	local percent = Config.Percent
 
 	-- milestone progress above the cards
-	indexList.Position = UDim2.fromOffset(0, 98)
-	indexList.Size = UDim2.new(1, 0, 1, -99)
-	local progress = make("Frame", { Name = "Milestones", Position = UDim2.fromOffset(6, 40), Size = UDim2.new(1, -12, 0, 54), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0 }, indexWindow)
-	make("UICorner", { CornerRadius = UDim.new(0, 10) }, progress)
+	local under = Config.Popup.HeaderHeight + 6
+	indexList.Position = UDim2.fromOffset(0, under + 60)
+	indexList.Size = UDim2.new(1, 0, 1, -(under + 60))
+	local progress = make("Frame", { Name = "Milestones", Position = UDim2.fromOffset(4, under), Size = UDim2.new(1, -8, 0, 54), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0 }, indexWindow)
+	make("UICorner", { CornerRadius = UDim.new(0, 12) }, progress)
+	ui.edge(progress, Config.Popup.Slate, 2.5)
 	local progressText = make("TextLabel", { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 22), BackgroundTransparency = 1 }, progress)
 	style(progressText, 19)
 	local nextText = make("TextLabel", { Position = UDim2.fromOffset(8, 36), Size = UDim2.new(1, -16, 0, 16), BackgroundTransparency = 1 }, progress)
@@ -290,49 +276,42 @@ return function(ui)
 	-- ---------- gifts ----------
 	local giftsWindow, giftsList = window("GiftsWindow", "PLAYTIME GIFTS")
 	toggle(giftsButton, giftsWindow)
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, giftsList)
-	local rows, bars = {}, {}
+	local giftGrid = ui.grid(giftsList, 1, 2, 156)
+	local tiles = {}
 	for index, gift in Config.Gifts do
-		local row = make("Frame", { Size = UDim2.new(1, -10, 0, 68), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = index }, giftsList)
-		make("UICorner", { CornerRadius = UDim.new(0, 10) }, row)
-		local reward = if gift.Coins then gift.Coins .. " coins" elseif gift.LuckSeconds then "2x luck, " .. gift.LuckSeconds // 60 .. " min" else "Free " .. Config.Tiers[gift.Tier].Name .. " duck"
-		local label = make("TextLabel", { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(0.62, -16, 0, 30), BackgroundTransparency = 1, Text = gift.Minutes .. " min: " .. reward, TextXAlignment = Enum.TextXAlignment.Left }, row)
-		style(label, 20)
-		local claim = panel("TextButton", "Claim", Config.Theme.Emerald, UDim2.new(0.34, 0, 0, 44), UDim2.new(0.64, 0, 0, 12), row)
-		style(claim, 20)
-		local track = make("Frame", { Position = UDim2.fromOffset(12, 46), Size = UDim2.new(0.62, -20, 0, 11), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, row)
-		track:SetAttribute("Plain", true)
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
-		local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Config.Theme.Gold, BorderSizePixel = 0 }, track)
-		fill:SetAttribute("Plain", true)
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
-		bars[index] = fill
+		local card = ui.card(giftGrid, index)
+		local icon = Icons.holder(card, UDim2.new(0.5, 0, 0, 30), UDim2.fromOffset(44, 44))
+		Icons.draw(if gift.Coins then "Coins" elseif gift.LuckSeconds then "Clover" else "Duck", icon)
+		ui.label(card, UDim2.fromOffset(4, 54), UDim2.new(1, -8, 0, 22), 20).Text = if gift.Coins then gift.Coins .. " coins" elseif gift.LuckSeconds then "2x luck " .. gift.LuckSeconds // 60 .. " min" else Config.Tiers[gift.Tier].Name .. " duck"
+		local after = ui.label(card, UDim2.fromOffset(4, 76), UDim2.new(1, -8, 0, 16), 15)
+		after.Text = "after " .. gift.Minutes .. " min"
+		after.TextColor3 = Color3.fromRGB(255, 220, 110)
+		local fill = ui.bar(card, UDim2.new(0, 10, 0, 97), UDim2.new(1, -20, 0, 10))
+		local claim = ui.claimButton(card, UDim2.new(0, 8, 0, 114), UDim2.new(1, -16, 0, 36))
 		claim.Activated:Connect(function()
 			ui.pop(claim)
 			ui.actionRemote:FireServer("ClaimGift", index)
 		end)
-		rows[index] = claim
+		tiles[index] = { claim = claim, fill = fill }
 	end
 
 	local function refreshGifts()
 		local joined = player:GetAttribute("JoinedAt")
 		local claimed = string.split(player:GetAttribute("GiftsClaimed") or "", ",")
 		local ready = false
-		for index, claim in rows do
-			local left = joined and math.ceil(Config.Gifts[index].Minutes * 60 - (workspace:GetServerTimeNow() - joined)) or 1
+		for index, tile in tiles do
+			local seconds = Config.Gifts[index].Minutes * 60
+			local left = joined and math.ceil(seconds - (workspace:GetServerTimeNow() - joined)) or seconds
 			local done = table.find(claimed, tostring(index)) ~= nil
-			bars[index].Size = UDim2.fromScale(if done then 1 else math.clamp(1 - left / (Config.Gifts[index].Minutes * 60), 0, 1), 1)
-			bars[index].BackgroundColor3 = if done or left <= 0 then Config.Theme.Emerald else Config.Theme.Gold
+			tile.fill.Size = UDim2.fromScale(if done then 1 else math.clamp(1 - left / seconds, 0, 1), 1)
+			tile.fill.BackgroundColor3 = if done or left <= 0 then Config.Theme.Emerald else Config.Theme.Gold
 			if done then
-				claim.Text = "CLAIMED"
-				claim.BackgroundColor3 = Config.Theme.Grey
+				ui.claimState(tile.claim, "claimed")
 			elseif left <= 0 then
 				ready = true
-				claim.Text = "CLAIM"
-				claim.BackgroundColor3 = Config.Theme.Emerald
+				ui.claimState(tile.claim, "ready")
 			else
-				claim.Text = string.format("%d:%02d", left // 60, left % 60)
-				claim.BackgroundColor3 = Config.Theme.Grey
+				ui.claimState(tile.claim, "waiting", string.format("%d:%02d", left // 60, left % 60))
 			end
 		end
 		dot.Visible = ready
@@ -585,10 +564,12 @@ return function(ui)
 	local music = make("AudioPlayer", { Name = "Music", Asset = "rbxassetid://" .. Config.Music.Id, Volume = Config.Music.Volume, Looping = true }, SoundService)
 	make("Wire", { SourceInstance = music, TargetInstance = output }, music)
 	music:Play()
-	local mute = panel("TextButton", "Mute", Config.Theme.Window, UDim2.fromOffset(36, 36), UDim2.new(0.02, 0, 0.02, 0), gui)
-	mute.BackgroundTransparency = 0.3
+	-- same compact slate button as the hide arrows
+	local mute = panel("TextButton", "Mute", Config.Theme.Window, UDim2.fromOffset(Config.Menu.ToggleSize, Config.Menu.ToggleSize), UDim2.new(0.02, 0, 0.02, 0), gui)
+	mute:FindFirstChildOfClass("UIPadding"):Destroy()
+	mute:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 10)
 	mute.Text = ""
-	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.9, 0.9))
+	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.72, 0.72))
 	Icons.draw("SoundOn", speaker)
 	local muted = false
 	mute.Activated:Connect(function()
@@ -632,7 +613,7 @@ return function(ui)
 			showBanner(text .. " hatched a " .. string.upper(Config.DuckName(tier, mutation or 0)) .. " Duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
 			ui.play("Announce")
 		elseif kind == "MegaCoin" then
-			local island = Config.Islands[amount]
+			local island = Config.Place(amount)
 			showBanner("💰 A Giant Mega Coin landed on " .. island.Name .. "!", Config.Theme.Gold)
 			ui.play("Announce")
 		elseif kind == "Gift" then

@@ -75,8 +75,37 @@ local function folderIn(parent, name)
 	return folder
 end
 
-local function setSign(index, text)
-	plotModel(index).PlotSign.SurfaceGui.TextLabel.Text = text
+-- the floating name over each plot, and the matching wooden sign
+local function setSign(index, ownerName, rebirths)
+	local text = if ownerName
+		then ownerName .. "'s Plot" .. (if rebirths > 0 then " [R" .. rebirths .. "]" else "")
+		else "Empty Plot"
+	local plot = plotModel(index)
+	plot.PlotSign.SurfaceGui.TextLabel.Text = text
+	local look = Config.Nameplate
+	local board = plot.Floor:FindFirstChild("Nameplate")
+	if not board then
+		board = Instance.new("BillboardGui")
+		board.Name = "Nameplate"
+		board.Size = UDim2.fromScale(look.Width, look.Height)
+		board.StudsOffsetWorldSpace = Vector3.new(0, look.Up, 0)
+		board.MaxDistance = look.MaxDistance
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.TextStrokeTransparency = 0
+		label:SetAttribute("Styled", true) -- keep its own distance and look
+		label.Parent = board
+		board.Parent = plot.Floor
+	end
+	board.Label.Text = text
+	board.Label.TextColor3 = if ownerName then look.Owned else look.Empty
+end
+for index = 1, plotCount do
+	setSign(index)
 end
 
 -- A finished duck model standing on `spot` (height = floorTop), facing `rotation`
@@ -366,8 +395,11 @@ local function publish(player)
 		return
 	end
 	local data = session.data
+	setSign(session.plot, player.DisplayName, data.rebirths)
 	player:SetAttribute("Coins", data.coins)
 	player:SetAttribute("Carried", session.carried)
+	player:SetAttribute("BagSize", Config.BagSize(data))
+	player:SetAttribute("BagLevel", data.bag)
 	player:SetAttribute("Rebirths", data.rebirths)
 	player:SetAttribute("DuckCount", #data.ducks)
 	player:SetAttribute("EggCost", Config.EggCost(data.eggsBought))
@@ -504,7 +536,8 @@ local function travel(player, index)
 	if not session or session.data.rebirths < unlocks.FastTravel or os.clock() - (session.lastTravel or 0) < unlocks.TravelCooldown then
 		return
 	end
-	local island = Config.Islands[index]
+	-- -1 is the Meadow, 0 the spawn
+	local island = if index == -1 then Config.Meadow else Config.Islands[index]
 	if index ~= 0 and (not island or session.data.rebirths < island.Rebirths) then
 		return
 	end
@@ -520,7 +553,7 @@ local function travel(player, index)
 	if island then
 		local ground = Progression.islandModel(island).Ground
 		local toHub = Vector3.new(-ground.Position.X, 0, -ground.Position.Z).Unit
-		local top = Progression.islandModel(island).IslandEgg.Position.Y - 2
+		local top = ground.Position.Y + ground.Size.X / 2 + 4
 		target = Vector3.new(ground.Position.X, top, ground.Position.Z) + toHub * unlocks.ArriveDistance
 		facing = Vector3.new(ground.Position.X, top, ground.Position.Z)
 	else
@@ -578,9 +611,13 @@ local function mergeOnce(data, tier)
 		return data.ducks[a] < data.ducks[b] -- mutation is the highest digit
 	end)
 	local used = { table.unpack(matching, 1, Config.Merge.Required) }
-	local origin, mutation = math.huge, 0
+	local origin, mutation = nil, 0
 	for _, index in used do
-		origin = math.min(origin, Config.DuckOrigin(data.ducks[index]))
+		-- the new duck comes from the earliest island used
+		local from = Config.DuckOrigin(data.ducks[index])
+		if not origin or Config.OriginRank(from) < Config.OriginRank(origin) then
+			origin = from
+		end
 		mutation = math.max(mutation, Config.DuckMutation(data.ducks[index]))
 	end
 	table.sort(used, function(a, b)
@@ -698,6 +735,8 @@ end
 actionRemote.OnServerEvent:Connect(function(player, action, argument)
 	if action == "Quack" then
 		quack(player)
+	elseif action == "BuyBag" then
+		Progression.buyBag(player)
 	elseif action == "Upgrade" then
 		Progression.buyUpgrade(player, argument)
 	elseif action == "Merge" then
@@ -763,7 +802,7 @@ local function floatPrompt(promptObject, eggPart, toward)
 	point.WorldPosition = eggPart.Position + direction * (math.max(eggPart.Size.X, eggPart.Size.Z) / 2 + Config.EggPrompt.Out) + Vector3.new(0, Config.EggPrompt.Up, 0)
 	promptObject.Parent = point
 end
-floatPrompt(prompt, egg, egg.Position + Vector3.zAxis * 20) -- the spawn side
+floatPrompt(prompt, egg, Vector3.zero) -- the bridge side
 prompt.Triggered:Connect(function(player)
 	buyEgg(player)
 end)
@@ -774,7 +813,7 @@ for index, island in Config.Islands do
 	local islandPrompt = prompt:Clone()
 	islandPrompt.Name = "BuyPrompt"
 	islandPrompt.ObjectText = island.EggName
-	floatPrompt(islandPrompt, islandEgg, egg.Position) -- the bridge side
+	floatPrompt(islandPrompt, islandEgg, Vector3.zero) -- the bridge side
 	islandPrompt.Triggered:Connect(function(player)
 		buyEgg(player, index)
 	end)
@@ -807,12 +846,20 @@ local function assignPlot(player, data, loaded)
 					spawnDuck(session, slot, tier)
 				end
 			end
-			setSign(index, player.DisplayName)
+			-- publish() below writes the plot's name
 			publish(player)
 			Progression.applySpeed(player)
 			refreshBadge(player)
 			if not loaded then
 				feedbackRemote:FireClient(player, "Error", 0, "Couldn't load your save - this visit won't be saved")
+			end
+			local gems = PlayerData.backfilled[player.UserId]
+			if gems then
+				PlayerData.backfilled[player.UserId] = nil
+				-- after the HUD has finished loading
+				task.delay(Config.Daily.PopupDelay, function()
+					feedbackRemote:FireClient(player, "Perk", gems, "+" .. gems .. " Gems for your past rebirths!")
+				end)
 			end
 			return true
 		end
@@ -926,7 +973,7 @@ Players.PlayerRemoving:Connect(function(player)
 	pendingSaves -= 1
 	clearPlot(session.plot)
 	plotOwners[session.plot] = nil
-	setSign(session.plot, "Plot " .. session.plot)
+	setSign(session.plot)
 	local nextPlayer, entry = next(waiting)
 	if nextPlayer then
 		waiting[nextPlayer] = nil
@@ -971,7 +1018,7 @@ Crystals.build()
 task.spawn(function()
 	while true do
 		task.wait(Config.MegaCoin.Every)
-		local open = {}
+		local open = if next(sessions) then { 0 } else {} -- the Meadow is always open
 		for index, island in Config.Islands do
 			for _, session in sessions do
 				if session.data.rebirths >= island.Rebirths then
@@ -1012,10 +1059,10 @@ while true do
 			session.lastPull = now
 			local pulled = {}
 			for _, orb in folderIn(plotModel(session.plot), "Orbs"):GetChildren() do
-				if session.carried >= Config.Orbs.MaxCarried or #pulled >= magnet.Orbs then
+				if session.carried >= Config.BagSize(data) or #pulled >= magnet.Orbs then
 					break
 				end
-				session.carried = math.min(Config.Orbs.MaxCarried, session.carried + orb:GetAttribute("Count"))
+				session.carried = math.min(Config.BagSize(data), session.carried + orb:GetAttribute("Count"))
 				session.carriedValue += orb:GetAttribute("Value")
 				table.insert(pulled, { orb.Position, orb.Color })
 				orb:Destroy()
@@ -1054,18 +1101,18 @@ while true do
 
 		local picked = 0
 		for _, orb in folderIn(plotModel(session.plot), "Orbs"):GetChildren() do
-			if session.carried >= Config.Orbs.MaxCarried then
+			if session.carried >= Config.BagSize(data) then
 				break
 			end
 			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then
-				session.carried = math.min(Config.Orbs.MaxCarried, session.carried + orb:GetAttribute("Count"))
+				session.carried = math.min(Config.BagSize(data), session.carried + orb:GetAttribute("Count"))
 				session.carriedValue += orb:GetAttribute("Value")
 				picked += orb:GetAttribute("Count")
 				orb:Destroy()
 			end
 		end
 		for _, orb in Crystals.orbsFor(player) do
-			if session.carried >= Config.Orbs.MaxCarried then
+			if session.carried >= Config.BagSize(data) then
 				break
 			end
 			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then

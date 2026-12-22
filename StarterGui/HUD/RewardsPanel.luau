@@ -7,8 +7,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("GameConfig"))
 local player = Players.LocalPlayer
 
-local GREEN = Config.Theme.Emerald
-local GREY = Config.Theme.Grey
 local CARD = Config.Theme.Card
 
 return function(ui)
@@ -26,36 +24,23 @@ return function(ui)
 	dailyButton.Text = "DAILY"
 	local questDot, dailyDot = ui.dot(questsButton), ui.dot(dailyButton)
 
-	local function label(parent, position, size, maxSize)
-		local text = make("TextLabel", { Position = position, Size = size, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left }, parent)
-		style(text, maxSize)
-		return text
-	end
-	local function card(list, order, height)
-		local frame = make("Frame", { Size = UDim2.new(1, -10, 0, height), BackgroundColor3 = CARD, BorderSizePixel = 0, LayoutOrder = order }, list)
-		make("UICorner", { CornerRadius = UDim.new(0, 10) }, frame)
-		return frame
-	end
-	local function claimButton(parent, y)
-		local button = panel("TextButton", "Claim", GREEN, UDim2.new(0.3, 0, 0, 44), UDim2.new(0.68, 0, 0, y), parent)
-		style(button, 20)
-		return button
-	end
+	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local LEFT = Enum.TextXAlignment.Left
+	local YELLOW = Color3.fromRGB(255, 220, 90)
 
 	-- ---------- quests ----------
 	local questsWindow, questsList = ui.window("QuestsWindow", "QUESTS")
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, questsList)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, questsList)
 	local rows = {}
 	for index = 1, Config.Quests.Active do
-		local frame = card(questsList, index, 62)
-		local title = label(frame, UDim2.fromOffset(10, 4), UDim2.new(0.66, -14, 0, 22), 19)
-		local reward = label(frame, UDim2.fromOffset(10, 27), UDim2.new(0.66, -14, 0, 14), 14)
-		reward.TextColor3 = Color3.fromRGB(255, 220, 90)
-		local track = make("Frame", { Position = UDim2.fromOffset(10, 45), Size = UDim2.new(0.66, -14, 0, 11), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, frame)
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
-		local fill = make("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 }, track)
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
-		local claim = claimButton(frame, 9)
+		local frame = ui.card(questsList, index, 80)
+		local icon = Icons.holder(frame, UDim2.fromOffset(30, 30), UDim2.fromOffset(40, 40))
+		Icons.draw("Quests", icon)
+		local title = ui.label(frame, UDim2.fromOffset(58, 7), UDim2.new(0.68, -64, 0, 24), 20, LEFT)
+		local reward = ui.label(frame, UDim2.fromOffset(58, 32), UDim2.new(0.68, -64, 0, 18), 16, LEFT)
+		reward.TextColor3 = YELLOW
+		local fill = ui.bar(frame, UDim2.fromOffset(12, 60), UDim2.new(0.68, -20, 0, 12))
+		local claim = ui.claimButton(frame, UDim2.new(0.68, 0, 0, 15), UDim2.new(0.32, -8, 0, 50))
 		claim.Activated:Connect(function()
 			ui.pop(claim)
 			ui.actionRemote:FireServer("ClaimQuest", index)
@@ -70,13 +55,13 @@ return function(ui)
 			local quest = list[index]
 			row.frame.Visible = quest ~= nil
 			if quest then
-				local ready = quest.progress >= quest.goal
+				local done, goal = quest.progress or 0, quest.goal or 1
+				local ready = done >= goal
 				anyReady = anyReady or ready
 				row.title.Text = quest.text
 				row.reward.Text = "Reward: " .. (if quest.tier then Config.Tiers[quest.tier].Name .. " duck" else quest.coins .. " coins")
-				row.fill.Size = UDim2.fromScale(quest.progress / quest.goal, 1)
-				row.claim.Text = if ready then "CLAIM" else quest.progress .. "/" .. quest.goal
-				row.claim.BackgroundColor3 = if ready then GREEN else GREY
+				row.fill.Size = UDim2.fromScale(math.clamp(done / goal, 0, 1), 1)
+				ui.claimState(row.claim, if ready then "ready" else "waiting", if ready then nil else done .. "/" .. goal)
 			end
 		end
 		questDot.Visible = anyReady
@@ -84,27 +69,32 @@ return function(ui)
 
 	-- ---------- daily streak ----------
 	local dailyWindow, dailyList = ui.window("DailyWindow", "DAILY REWARDS")
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, dailyList)
-	local top = card(dailyList, 0, 68)
-	local status = label(top, UDim2.fromOffset(12, 8), UDim2.new(0.66, -16, 0, 30), 20)
-	local streakTrack = make("Frame", { Position = UDim2.fromOffset(12, 46), Size = UDim2.new(0.66, -20, 0, 11), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0 }, top)
-	streakTrack:SetAttribute("Plain", true)
-	make("UICorner", { CornerRadius = UDim.new(1, 0) }, streakTrack)
-	local streakFill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Config.Theme.Gold, BorderSizePixel = 0 }, streakTrack)
-	streakFill:SetAttribute("Plain", true)
-	make("UICorner", { CornerRadius = UDim.new(1, 0) }, streakFill)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, dailyList)
+	local top = ui.card(dailyList, 0, 74)
+	local status = ui.label(top, UDim2.fromOffset(12, 8), UDim2.new(0.66, -18, 0, 36), 20, LEFT)
 	status.TextWrapped = true
-	local claim = claimButton(top, 12)
+	local streakFill = ui.bar(top, UDim2.fromOffset(12, 52), UDim2.new(0.66, -22, 0, 12))
+	streakFill.BackgroundColor3 = Config.Theme.Gold
+	local claim = ui.claimButton(top, UDim2.new(0.66, 0, 0, 12), UDim2.new(0.34, -8, 0, 50))
 	claim.Activated:Connect(function()
 		ui.pop(claim)
 		ui.actionRemote:FireServer("ClaimDaily")
 	end)
+	local dayGrid = ui.grid(dailyList, 1, 4, 104)
 	local days = {}
 	for day, reward in Config.Daily.Rewards do
-		local frame = card(dailyList, day, 40)
-		local what = if reward.Coins then reward.Coins .. " coins" elseif reward.LuckSeconds then "2x luck, " .. reward.LuckSeconds // 60 .. " min" else "FREE " .. string.upper(Config.Tiers[reward.Tier].Name) .. " DUCK"
-		local text = label(frame, UDim2.fromOffset(10, 6), UDim2.new(1, -20, 1, -12), 18)
-		days[day] = { frame = frame, text = text, what = "Day " .. day .. ":  " .. what }
+		local frame = ui.card(dayGrid, day)
+		ui.label(frame, UDim2.fromOffset(2, 4), UDim2.new(1, -4, 0, 18), 16).Text = "DAY " .. day
+		local icon = Icons.holder(frame, UDim2.new(0.5, 0, 0, 44), UDim2.fromOffset(34, 34))
+		Icons.draw(if reward.Coins then "Coins" elseif reward.LuckSeconds then "Clover" else "Duck", icon)
+		local what = ui.label(frame, UDim2.fromOffset(3, 66), UDim2.new(1, -6, 0, 34), 15)
+		what.TextWrapped = true
+		what.Text = if reward.Coins then reward.Coins .. " coins" elseif reward.LuckSeconds then "2x luck " .. reward.LuckSeconds // 60 .. " min" else Config.Tiers[reward.Tier].Name .. " duck"
+		local tick = ui.label(frame, UDim2.new(0.5, -18, 0, 26), UDim2.fromOffset(36, 36), 34)
+		tick.Text = "✔"
+		tick.ZIndex = 3
+		tick.TextColor3 = Color3.fromRGB(150, 255, 170)
+		days[day] = { frame = frame, icon = icon, what = what, tick = tick }
 	end
 
 	-- which day is next, and can it be claimed now?
@@ -124,14 +114,16 @@ return function(ui)
 	local function refreshDaily()
 		local ready, nextDay, claimed = streak()
 		dailyDot.Visible = ready
-		claim.Text = if ready then "CLAIM" else "CLAIMED"
 		streakFill.Size = UDim2.fromScale(claimed / #days, 1)
-		claim.BackgroundColor3 = if ready then GREEN else GREY
+		ui.claimState(claim, if ready then "ready" else "claimed")
 		status.Text = if ready then "Day " .. nextDay .. " is ready!" else "Come back tomorrow for day " .. nextDay
-		for day, row in days do
+		for day, tile in days do
 			local done = day <= claimed
-			row.text.Text = row.what .. (if done then "  ✔" else "")
-			row.frame.BackgroundColor3 = if ready and day == nextDay then Config.Theme.Gold elseif done then Config.Theme.Emerald:Lerp(Config.Theme.Card, 0.45) else CARD
+			local current = ready and day == nextDay
+			tile.tick.Visible = done
+			tile.what.TextTransparency = if done then 0.45 else 0
+			tile.frame.BackgroundColor3 = if current then Config.Theme.Emerald:Lerp(Config.Theme.Card, 0.35) elseif done then Config.Popup.Claimed else CARD
+			ui.edge(tile.frame, if current then Config.Popup.Glow else Config.Popup.Slate, if current then 3.5 else 2.5)
 		end
 	end
 
