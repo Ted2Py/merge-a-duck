@@ -644,7 +644,7 @@ return function(ui)
 	mute:FindFirstChildOfClass("UIPadding"):Destroy()
 	mute:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 10)
 	mute.Text = ""
-	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.64, 0.64))
+	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.8, 0.8))
 	Icons.draw("SoundOn", speaker)
 	local muted = false
 	mute.Activated:Connect(function()

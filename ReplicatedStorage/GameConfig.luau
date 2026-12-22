@@ -290,6 +290,12 @@ GameConfig.Menu = {
 GameConfig.PanelMotion = { Open = 0.22, Close = 0.12, Scale = 0.85, Slide = 0.05, Backdrop = 0.55 }
 GameConfig.ActionsHeight = { Landscape = 0.5, Portrait = 0.42 } -- Buy Egg / Merge / Rebirth column
 
+-- ============ MAP EDGES ============
+GameConfig.Bounds = {
+	WallTop = 80, -- invisible edge walls reach this height, too high to jump from any prop
+	FallY = -5, -- anyone who still drops below this is put back at spawn
+}
+
 -- ============ PLOT NAMEPLATES ============
 GameConfig.Nameplate = {
 	Width = 12, -- studs
@@ -656,7 +662,7 @@ GameConfig.HudImageZoom = 1.5
 GameConfig.HudImages = {
 	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
-	LuckBoost = "rbxassetid://110344190270629", SoundOn = "rbxassetid://130861398516661", SoundOff = "rbxassetid://115408690706100",
+	LuckBoost = "rbxassetid://110344190270629",
 
 }
 

@@ -1064,6 +1064,39 @@ end
 
 Crystals.build()
 
+-- Rebirthed players run fast enough to hop off props, so the invisible edges are built tall
+do
+	local top = Config.Bounds.WallTop
+	-- stretch a standing wall upwards, keeping its foot where it is
+	local function raise(part)
+		local foot = part.Position.Y - part.Size.Y / 2
+		part.Size = Vector3.new(part.Size.X, top - foot, part.Size.Z)
+		part.Position = Vector3.new(part.Position.X, (top + foot) / 2, part.Position.Z)
+	end
+	for _, barrier in world.Island.EdgeBarriers:GetChildren() do
+		raise(barrier)
+	end
+	for _, island in world.Islands:GetChildren() do
+		local ground = island:WaitForChild("Ground")
+		local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
+		for _, part in island:GetChildren() do
+			if part.Name == "Wall" and part.Size.Z > 30 then
+				-- a bridge side is sloped: stand a tall wall over it instead
+				local foot = ground.Position.Y - 2
+				local side = part.Position - outward * part.Position:Dot(outward)
+				local at = Vector3.new(side.X, (top + foot) / 2, side.Z) + outward * 80
+				local high = part:Clone()
+				high.Name = "BridgeWallHigh"
+				high.Size = Vector3.new(1, top - foot, 44)
+				high.CFrame = CFrame.lookAt(at, at + outward)
+				high.Parent = island
+			elseif part.Name == "Wall" or string.match(part.Name, "^RailCap") then
+				raise(part)
+			end
+		end
+	end
+end
+
 -- a giant coin lands on a random island that somebody here has unlocked
 task.spawn(function()
 	while true do
@@ -1093,6 +1126,13 @@ while true do
 	lastTick = now
 	for player, session in sessions do
 		local data = session.data
+		-- the safety net: fell off the map somehow
+		local body = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if body and body.Position.Y < Config.Bounds.FallY then
+			body.AssemblyLinearVelocity = Vector3.zero
+			player.Character:PivotTo(CFrame.new(hub.SpawnLocation.Position + Vector3.new(0, 4, 0)))
+			feedbackRemote:FireClient(player, "Travel", 0, "Back to safety")
+		end
 		if data.luckSeconds > 0 then
 			data.luckSeconds = math.max(0, data.luckSeconds - elapsed)
 			player:SetAttribute("LuckSeconds", math.ceil(data.luckSeconds))

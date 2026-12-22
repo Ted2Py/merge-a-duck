@@ -155,17 +155,33 @@ function draw.Duck(f) -- follow-duck switch
 	shape(f, 34, 31, 10, 10, INK, 0.5, 0, false)
 	shape(f, 62, 66, 34, 20, AMBER, 0.5, 0, false)
 end
+-- the same speaker in both states: sound waves when on, a red cross when off
+local function speaker(f)
+	-- a dark silhouette first, then the white body on top, so it has one clean outline
+	for _, layer in { { INK, 7 }, { WHITE, 0 } } do
+		local color, grow = layer[1], layer[2]
+		shape(f, 19, 50, 18 + grow, 30 + grow, color, 0.15, 0, false)
+		for i = 0, 8 do
+			shape(f, 29 + i * 2.6, 50, 4 + grow, 32 + i * 5 + grow, color, 0.3, 0, false)
+		end
+	end
+end
 function draw.SoundOn(f)
-	shape(f, 26, 50, 24, 32, WHITE, 0.15)
-	shape(f, 42, 50, 16, 64, WHITE, 0.3)
-	shape(f, 66, 50, 9, 34, WHITE, 0.5)
-	shape(f, 84, 50, 9, 60, WHITE, 0.5)
+	speaker(f)
+	-- two arcs made of overlapping dots
+	for _, radius in { 17, 32 } do
+		for angle = -44, 44, 5.5 do
+			local turn = math.rad(angle)
+			shape(f, 51 + math.cos(turn) * radius, 50 + math.sin(turn) * radius, 9, 9, WHITE, 0.5, 0, false)
+		end
+	end
 end
 function draw.SoundOff(f)
-	shape(f, 26, 50, 24, 32, WHITE, 0.15)
-	shape(f, 42, 50, 16, 64, WHITE, 0.3)
-	shape(f, 74, 50, 10, 46, RED, 0.5, 45)
-	shape(f, 74, 50, 10, 46, RED, 0.5, -45)
+	speaker(f)
+	for _, turn in { 45, -45 } do
+		shape(f, 77, 50, 14, 46, INK, 0.5, turn, false)
+		shape(f, 77, 50, 9, 41, RED, 0.5, turn, false)
+	end
 end
 function draw.Sparkle(f)
 	shape(f, 50, 50, 16, 100, WHITE, 0.5, 0, false)
