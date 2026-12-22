@@ -877,12 +877,12 @@ GameConfig.HudImages = {
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
 	LuckBoost = "rbxassetid://110344190270629",
 	-- Pass 16 art (icons_pass16/). Empty = the drawn or older icon is used.
-	Gem = "", -- gem.png
-	Luck = "", -- luck_icon.png, the buff bar clover
-	CoinBoost = "", -- coin_boost.png
-	CoinPackSm = "", -- coin_pack_sm.png, the Small Coin Pack card
-	CoinPackMd = "", -- coin_pack_md.png, for a future bigger pack
-	CoinPackLg = "", -- coin_pack_lg.png, for a future biggest pack
+	Gem = "rbxassetid://106526315242398", -- gem.png
+	Luck = "rbxassetid://119466065658359", -- luck_icon.png, the buff bar clover
+	CoinBoost = "rbxassetid://100072056200936", -- coin_boost.png
+	CoinPackSm = "rbxassetid://109655352388316", -- coin_pack_sm.png, the Small Coin Pack card
+	CoinPackMd = "rbxassetid://85006779127210", -- coin_pack_md.png, for a future bigger pack
+	CoinPackLg = "rbxassetid://89623499006050", -- coin_pack_lg.png, for a future biggest pack
 
 }
 
