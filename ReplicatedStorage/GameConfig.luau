@@ -765,6 +765,10 @@ function GameConfig.EggCost(eggsBought)
 end
 
 -- lucky: the boost multiplier from LuckFactor (true counts as one 2x boost)
+-- however lucky you are, an egg's lowest rarity keeps at least this percent, so
+-- it never drops off the list and the sign's "RARE OR BETTER!" stays true
+GameConfig.LuckKeepsLowest = 10
+
 -- Egg odds in percent for each tier. Luck (rebirths, and the boosts) raises
 -- the tiers from LuckBoost.MinTier up, or everything above the egg's lowest tier
 -- if that is higher; the rest shrink so the total stays 100.
@@ -791,7 +795,12 @@ function GameConfig.EggOdds(lucky, weights, rebirths, bonus)
 	end
 	local boosted = if type(lucky) == "number" then lucky elseif lucky then boost.Multiplier else 1
 	local factor = boosted * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth) * (bonus or 1)
-	factor = math.min(factor, total / high)
+	local most = total / high
+	if total > high then
+		local keep = math.min(GameConfig.LuckKeepsLowest, weights[floor] / total * 100)
+		most = (total - keep / 100 * total * (total - high) / weights[floor]) / high
+	end
+	factor = math.min(factor, most)
 	local odds = {}
 	for index, weight in weights do
 		local percent = weight / total * 100
