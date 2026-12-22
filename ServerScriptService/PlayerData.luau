@@ -77,6 +77,7 @@ local function defaults()
 		tutorialDone = {}, -- [step key] = true
 		starterPack = false, -- the one-time Starter Duck Pack was bought
 		coinBoostSeconds = 0, -- 2x coins time left, counts down while playing
+		timePlayed = 0, -- seconds, for the Top Time Played board
 	}
 end
 

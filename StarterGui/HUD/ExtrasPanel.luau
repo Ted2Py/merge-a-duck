@@ -302,7 +302,7 @@ return function(ui)
 				known[tonumber(value)] = true
 			end
 		end
-		local odds = Config.EggOdds(Config.IsLucky(player), nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
+		local odds = Config.EggOdds(Config.PlayerLuck(player), nil, player:GetAttribute("Rebirths") or 0, player:GetAttribute("LuckBonus"))
 		local found = string.split(player:GetAttribute("Mutations") or "", ",")
 		for index, card in cards do
 			for number, badge in card.badges do
@@ -563,8 +563,8 @@ return function(ui)
 		for key, line in perkRows do
 			local perk = Config.Perks[key]
 			local level = player:GetAttribute("Perk" .. key) or 0
-			line.label.Text = perk.Name .. "  " .. level .. "/" .. perk.MaxLevel
-			line.buy.Text = if level >= perk.MaxLevel then "MAX" else perk.Cost .. " token"
+			line.label.Text = perk.Name .. "  " .. level .. "/" .. perk.MaxLevel .. "\n" .. perk.About
+			line.buy.Text = if level >= perk.MaxLevel then "MAX" else perk.Cost .. (if perk.Cost == 1 then " token" else " tokens")
 			line.buy.BackgroundColor3 = if level < perk.MaxLevel and have >= perk.Cost then Color3.fromRGB(170, 90, 230) else Config.Theme.Grey
 		end
 	end

@@ -17,7 +17,7 @@ end
 -- a free hatch of an island's egg, with the player's usual luck
 local function rollEgg(data, index)
 	local island = Config.Islands[index]
-	local odds = Config.EggOdds(data.luckSeconds > 0 or Config.ServerBoost("Luck"), island.Odds, data.rebirths, Config.LuckBonus(data))
+	local odds = Config.EggOdds(Config.LuckFactor(data.luckSeconds > 0, Config.ServerBoost("Luck")), island.Odds, data.rebirths, Config.LuckBonus(data))
 	local roll, sum, tier = random:NextNumber(0, 100), 0, #odds
 	for i, percent in odds do
 		sum += percent
@@ -28,7 +28,7 @@ local function rollEgg(data, index)
 	end
 	local mutation
 	roll, sum, mutation = random:NextNumber(0, 100), 0, 0
-	for i, chance in Config.MutationOdds(island.MutationBoost) do
+	for i, chance in Config.MutationOdds(Config.MutationBoost(island.MutationBoost, data.perks.Mutation)) do
 		sum += chance
 		if roll < sum then
 			mutation = i

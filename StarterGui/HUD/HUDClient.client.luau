@@ -141,27 +141,48 @@ codesButton.Text = "CODES"
 style(codesButton, 24)
 make("UISizeConstraint", { MinSize = Vector2.new(76, 40), MaxSize = Vector2.new(150, 56) }, codesButton)
 
-local codesWindow = panel("Frame", "CodesWindow", Config.Theme.Window, UDim2.fromScale(0.46, 0.4), UDim2.fromScale(0.5, 0.45), gui)
+-- one centred column in pixels; the window grows by one row when a result shows
+local CODE = { Pad = 14, Gap = 10, Title = 32, Row = 44, Status = 28 }
+local boxTop = CODE.Pad + CODE.Title + CODE.Gap
+local redeemTop = boxTop + CODE.Row + CODE.Gap
+local statusTop = redeemTop + CODE.Row + CODE.Gap
+local shortHeight = redeemTop + CODE.Row + CODE.Pad
+local tallHeight = statusTop + CODE.Status + CODE.Pad
+
+local codesWindow = panel("Frame", "CodesWindow", Config.Theme.Window, UDim2.new(0.46, 0, 0, shortHeight), UDim2.fromScale(0.5, 0.45), gui)
 codesWindow.AnchorPoint = Vector2.new(0.5, 0.5)
 codesWindow.Visible = false
 codesWindow.ZIndex = 5
-codesWindow.UICorner.CornerRadius = UDim.new(0.1, 0)
-make("UISizeConstraint", { MinSize = Vector2.new(260, 170), MaxSize = Vector2.new(440, 260) }, codesWindow)
-local codesTitle = make("TextLabel", { Size = UDim2.fromScale(0.75, 0.24), BackgroundTransparency = 1, Text = "ENTER CODE" }, codesWindow)
-style(codesTitle, 30)
-local closeButton = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromScale(0.18, 0.24), UDim2.fromScale(0.82, 0), codesWindow)
+codesWindow.UICorner.CornerRadius = UDim.new(0, 16)
+codesWindow:FindFirstChildOfClass("UIPadding"):Destroy()
+make("UISizeConstraint", { MinSize = Vector2.new(260, shortHeight), MaxSize = Vector2.new(380, tallHeight) }, codesWindow)
+local function column(object, top)
+	object.AnchorPoint = Vector2.new(0.5, 0)
+	object.Position = UDim2.new(0.5, 0, 0, top)
+end
+local codesTitle = make("TextLabel", { Size = UDim2.new(1, -96, 0, CODE.Title), BackgroundTransparency = 1, Text = "ENTER CODE" }, codesWindow)
+column(codesTitle, CODE.Pad)
+style(codesTitle, 28)
+local closeButton = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromOffset(CODE.Title, CODE.Title), UDim2.new(1, -CODE.Pad, 0, CODE.Pad), codesWindow)
+closeButton.AnchorPoint = Vector2.new(1, 0)
 closeButton.Text = "X"
-style(closeButton, 26)
-local codeBox = panel("TextBox", "CodeBox", Color3.fromRGB(25, 28, 45), UDim2.fromScale(1, 0.25), UDim2.fromScale(0, 0.27), codesWindow)
+style(closeButton, 22)
+local codeBox = panel("TextBox", "CodeBox", Color3.fromRGB(25, 28, 45), UDim2.new(1, -CODE.Pad * 2, 0, CODE.Row), UDim2.new(), codesWindow)
+column(codeBox, boxTop)
 codeBox.Text = ""
 codeBox.PlaceholderText = "Type code here"
 codeBox.ClearTextOnFocus = false
-style(codeBox, 30)
-local redeemButton = panel("TextButton", "Redeem", Color3.fromRGB(70, 200, 90), UDim2.fromScale(1, 0.25), UDim2.fromScale(0, 0.55), codesWindow)
+style(codeBox, 26)
+local redeemButton = panel("TextButton", "Redeem", Color3.fromRGB(70, 200, 90), UDim2.new(1, -CODE.Pad * 2, 0, CODE.Row), UDim2.new(), codesWindow)
+column(redeemButton, redeemTop)
 redeemButton.Text = "REDEEM"
-style(redeemButton, 30)
+style(redeemButton, 26)
 -- the result of a code, inside the popup so nothing can cover it
-local codeStatus = make("TextLabel", { Name = "Status", Position = UDim2.fromScale(0, 0.83), Size = UDim2.fromScale(1, 0.19), BorderSizePixel = 0, ZIndex = 6, Visible = false }, codesWindow)
+local codeStatus = make("TextLabel", { Name = "Status", Size = UDim2.new(1, -CODE.Pad * 2, 0, CODE.Status), BorderSizePixel = 0, ZIndex = 6, Visible = false }, codesWindow)
+column(codeStatus, statusTop)
+codeStatus:GetPropertyChangedSignal("Visible"):Connect(function()
+	codesWindow.Size = UDim2.new(0.46, 0, 0, if codeStatus.Visible then tallHeight else shortHeight)
+end)
 codeStatus:SetAttribute("Plain", true)
 make("UICorner", { CornerRadius = UDim.new(0.3, 0) }, codeStatus)
 style(codeStatus, 18)
@@ -463,6 +484,46 @@ ui = {
 }
 ui.short = short
 
+-- A button whose state lives on the server. It flips at once, sends only the
+-- latest choice (never faster than Toggle.Send) and keeps showing that choice
+-- until the server has had time to agree, so late answers cannot undo it.
+function ui.synced(attribute, default, send, paint)
+	local want, queued, lastSent, stamp = nil, false, 0, 0
+	local toggle = {}
+	function toggle.value()
+		if want ~= nil then
+			return want
+		end
+		local now = player:GetAttribute(attribute)
+		if now == nil then
+			return default
+		end
+		return now
+	end
+	function toggle.set(value)
+		want = value
+		stamp += 1
+		local mine = stamp
+		paint()
+		if not queued then
+			queued = true
+			task.delay(math.max(0, lastSent + Config.Toggle.Send - os.clock()), function()
+				queued = false
+				lastSent = os.clock()
+				send(want)
+			end)
+		end
+		task.delay(Config.Toggle.Give, function()
+			if mine == stamp then
+				want = nil
+				paint()
+			end
+		end)
+	end
+	player:GetAttributeChangedSignal(attribute):Connect(paint)
+	return toggle
+end
+
 -- Dark card over an egg: name and price, promise, odds in two columns, mutations
 function ui.eggCard(name, offsetY)
 	local card = Config.EggCard
@@ -593,7 +654,7 @@ do
 	-- a slim strip beside the BUY EGG column: Egg Odds, Auto and the hatch pills
 	local S = Config.ActionStrip
 	local GOLD = Config.Theme.Gold
-	local strip = make("Frame", { Name = "Strip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.fromOffset(S.Width, S.Row * 2 + S.Pill * Config.MaxHatch(math.huge) + S.Gap * (3 + Config.MaxHatch(math.huge))), BackgroundColor3 = Config.Theme.Window, BorderSizePixel = 0 }, actions)
+	local strip = make("Frame", { Name = "Strip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.fromOffset(S.Width, Config.StripToggle + S.Row * 2 + S.Pill * Config.MaxHatch(math.huge) + S.Gap * (4 + Config.MaxHatch(math.huge))), BackgroundColor3 = Config.Theme.Window, BorderSizePixel = 0 }, actions)
 	strip:SetAttribute("Plain", true)
 	make("UICorner", { CornerRadius = UDim.new(0, 12) }, strip)
 	make("UIStroke", { Name = "Border", Thickness = 2, Color = GOLD }, strip)
@@ -606,6 +667,23 @@ do
 		style(button, 16)
 		return button
 	end
+	-- the arrow folds everything under it away, and brings it back
+	local fullSize = strip.Size
+	local foldButton = stripButton("Fold", Config.StripToggle)
+	foldButton.Text = "▶"
+	local folded = false
+	foldButton.Activated:Connect(function()
+		folded = not folded
+		pop(foldButton)
+		play("Collect")
+		foldButton.Text = if folded then "◀" else "▶"
+		strip.Size = if folded then UDim2.fromOffset(S.Width, Config.StripToggle + S.Gap * 2) else fullSize
+		for _, child in strip:GetChildren() do
+			if child:IsA("GuiObject") and child ~= foldButton then
+				child.Visible = not folded
+			end
+		end
+	end)
 	local oddsButton = stripButton("Odds", S.Row)
 	oddsButton.Text = "EGG\nODDS"
 	oddsButton.Activated:Connect(function()
@@ -621,6 +699,8 @@ do
 		hatchPills[count] = pill
 	end
 	local auto = false
+	local autoRun = 0 -- only the newest auto-hatch loop keeps going
+	local multi -- the x1 / x2 / x3 choice, set up below
 	-- rebirths needed before the pill for `count` unlocks
 	local function neededFor(count)
 		for _, step in unlocks.MultiHatch do
@@ -646,13 +726,16 @@ do
 		autoButton.TextTransparency = if autoLocked then 0.45 else 0
 		autoButton.BackgroundColor3 = if auto then Color3.fromRGB(34, 160, 90) else Config.Theme.Card
 		local most = Config.MaxHatch(rebirths)
-		local chosen = math.min(player:GetAttribute("Multi") or 1, most)
+		local chosen = math.min(multi.value(), most)
 		for count, pill in hatchPills do
 			local on = count == chosen
 			pill.BackgroundColor3 = if on then GOLD else Config.Theme.Card
 			pill.TextTransparency = if count > most then 0.6 else 0
 		end
 	end
+	multi = ui.synced("Multi", 1, function(count)
+		actionRemote:FireServer("Multi", count)
+	end, refreshUnlocks)
 	player.AttributeChanged:Connect(refreshUnlocks)
 	refreshUnlocks()
 
@@ -669,7 +752,7 @@ do
 			end
 			play("Collect")
 			float("Hatch x" .. count, GOLD)
-			actionRemote:FireServer("Multi", count)
+			multi.set(count)
 		end)
 	end
 	autoButton.Activated:Connect(function()
@@ -681,9 +764,11 @@ do
 		play("Collect")
 		refreshUnlocks()
 		showToast(if auto then "Auto-Hatch on" else "Auto-Hatch off", Color3.fromRGB(150, 255, 160))
+		autoRun += 1
 		if auto then
+			local mine = autoRun
 			task.spawn(function()
-				while auto do
+				while auto and mine == autoRun do
 					actionRemote:FireServer("BuyEgg", player:GetAttribute("BuyContext"))
 					task.wait(unlocks.AutoInterval * (player:GetAttribute("HatchWait") or 1))
 				end

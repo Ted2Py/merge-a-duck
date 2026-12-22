@@ -130,6 +130,7 @@ local function setSign(index, ownerName, rebirths)
 		plate.Position = UDim2.fromScale(0.5, 0.5)
 		plate.Size = UDim2.new(1, -look.TrimThickness * 2, 1, -look.TrimThickness * 2)
 		outline(plate, look.TextEdge, Enum.StrokeSizingMode.FixedSize)
+		sign.SurfaceGui.LightInfluence = 0 -- no washed-out look in bright light
 	end
 	plate.Text = text
 	local board = plot.Floor:FindFirstChild("Nameplate")
@@ -139,6 +140,7 @@ local function setSign(index, ownerName, rebirths)
 		board.Size = UDim2.fromScale(look.Width, look.Height)
 		board.StudsOffsetWorldSpace = Vector3.new(0, look.Up, 0)
 		board.MaxDistance = look.MaxDistance
+		board.AlwaysOnTop = look.OnTop
 		board.LightInfluence = 0 -- full brightness against sky and water
 		local label = Instance.new("TextLabel")
 		label.Name = "Label"
@@ -538,8 +540,9 @@ local function publish(player)
 	player:SetAttribute("Skins", table.concat(data.skins, ","))
 	player:SetAttribute("Skin", data.skin)
 	player:SetAttribute("Tokens", Progression.tokens(data))
-	player:SetAttribute("PerkSpeed", data.perks.Speed or 0)
-	player:SetAttribute("PerkSlot", data.perks.Slot or 0)
+	for key in Config.Perks do
+		player:SetAttribute("Perk" .. key, data.perks[key] or 0)
+	end
 	player:SetAttribute("MaxDucks", Config.MaxDucks(data))
 	Rewards.publish(player, session)
 	player:SetAttribute("Follow", data.follow)
@@ -613,8 +616,8 @@ local function buyEgg(player, originIndex)
 		else
 			data.eggsBought += 1
 		end
-		local tier = rollTier(data.luckSeconds > 0 or Config.ServerBoost("Luck"), island and island.Odds, data.rebirths, Config.LuckBonus(data))
-		local mutation = rollMutation(island and island.MutationBoost)
+		local tier = rollTier(Config.LuckFactor(data.luckSeconds > 0, Config.ServerBoost("Luck")), island and island.Odds, data.rebirths, Config.LuckBonus(data))
+		local mutation = rollMutation(Config.MutationBoost(island and island.MutationBoost, data.perks.Mutation))
 		local duck = Config.MakeDuck(tier, if island then originIndex else 0, mutation)
 		table.insert(data.ducks, duck)
 		local model = spawnDuck(session, #data.ducks, duck)
@@ -880,6 +883,33 @@ local function quack(player)
 	player:SetAttribute("Frenzy", session.frenzy)
 end
 
+-- Toggles are sent as the value the player wants, not as "flip". Requests that
+-- come too close together are not dropped: the last one is applied a moment later.
+local function setLater(player, field, value, apply)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	session.wanted = session.wanted or {}
+	session.applied = session.applied or {}
+	local waiting = session.wanted[field] ~= nil
+	session.wanted[field] = value
+	if waiting then
+		return -- already scheduled; it will pick up this newer value
+	end
+	local wait = math.max(0, (session.applied[field] or 0) + Config.Toggle.Apply - os.clock())
+	task.delay(wait, function()
+		if sessions[player] ~= session then
+			return
+		end
+		local latest = session.wanted[field]
+		session.wanted[field] = nil
+		session.applied[field] = os.clock()
+		apply(session, latest)
+		publish(player)
+	end)
+end
+
 actionRemote.OnServerEvent:Connect(function(player, action, argument)
 	if Hub.action(player, action, argument) then
 		return
@@ -894,18 +924,21 @@ actionRemote.OnServerEvent:Connect(function(player, action, argument)
 	elseif action == "MergeAll" then
 		merge(player, true)
 	elseif action == "Follow" then
-		local session = sessions[player]
-		if session and os.clock() - (session.lastFollow or 0) >= Config.ShopCooldown then
-			session.lastFollow = os.clock()
-			session.data.follow = not session.data.follow
-			publish(player)
+		if type(argument) == "boolean" then
+			setLater(player, "follow", argument, function(session, on)
+				session.data.follow = on
+			end)
 		end
 	elseif action == "ShopBuy" then
 		Shop.prompt(player, argument)
 	elseif action == "Redeem" then
 		redeem(player, argument)
 	elseif action == "Skin" then
-		Progression.useSkin(player, argument)
+		if type(argument) == "string" then
+			setLater(player, "skin", argument, function(_, key)
+				Progression.useSkin(player, key)
+			end)
+		end
 	elseif action == "Perk" then
 		Progression.buyPerk(player, argument)
 	elseif action == "ClaimQuest" then
@@ -926,12 +959,11 @@ actionRemote.OnServerEvent:Connect(function(player, action, argument)
 	elseif action == "Multi" then
 		-- the x1 / x2 / x3 pills: any count the rebirths allow
 		local session = sessions[player]
-		if session and os.clock() - (session.lastMulti or 0) >= Config.MultiPickCooldown
-			and type(argument) == "number" and argument % 1 == 0
+		if session and type(argument) == "number" and argument % 1 == 0
 			and argument >= 1 and argument <= Config.MaxHatch(session.data.rebirths) then
-			session.lastMulti = os.clock()
-			session.multi = argument
-			publish(player)
+			setLater(player, "multi", argument, function(current, count)
+				current.multi = count
+			end)
 		end
 	end
 end)
@@ -1221,6 +1253,7 @@ while true do
 	lastTick = now
 	for player, session in sessions do
 		local data = session.data
+		data.timePlayed += elapsed
 		-- the safety net: fell off the map somehow
 		local body = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		if body and body.Position.Y < Config.Bounds.FallY then
@@ -1297,7 +1330,7 @@ while true do
 			if session.carried >= Config.BagSize(data) then
 				break
 			end
-			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then
+			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths, data.perks.Magnet) then
 				session.carried = math.min(Config.BagSize(data), session.carried + orb:GetAttribute("Count"))
 				session.carriedValue += orb:GetAttribute("Value")
 				picked += orb:GetAttribute("Count")
@@ -1308,7 +1341,7 @@ while true do
 			if session.carried >= Config.BagSize(data) then
 				break
 			end
-			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then
+			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths, data.perks.Magnet) then
 				session.carried += 1
 				session.carriedValue += orb:GetAttribute("Value")
 				picked += 1

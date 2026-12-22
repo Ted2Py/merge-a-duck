@@ -86,6 +86,55 @@ local function prompt(model, at, offset, action, object, distance, triggered)
 	made.Triggered:Connect(triggered)
 end
 
+-- a stepped stone foot with a gold lip; returns the height of its top
+local function plinth(model, at)
+	local stone, gold = Color3.fromRGB(92, 98, 122), Color3.fromRGB(255, 196, 40)
+	drum(model, at, 9.4, 0.3, stone:Lerp(Color3.new(0, 0, 0), 0.25), Enum.Material.Slate)
+	drum(model, at + Vector3.new(0, 0.3, 0), 8.6, 0.3, stone, Enum.Material.Slate)
+	drum(model, at + Vector3.new(0, 0.6, 0), 7.9, 0.2, gold, Enum.Material.Metal)
+	drum(model, at + Vector3.new(0, 0.8, 0), 7.2, 0.3, stone:Lerp(Color3.new(0, 0, 0), 0.4), Enum.Material.Slate)
+	return 1.1
+end
+
+-- a glowing ring of segments; WorldFX turns every model tagged SpinRing
+local function ring(model, center, radius, color, tilt, speed)
+	local made = Instance.new("Model")
+	made.Name = "EnergyRing"
+	local count = 18
+	local frame = CFrame.new(center) * CFrame.Angles(tilt, 0, 0)
+	for i = 1, count do
+		local angle = i / count * math.pi * 2
+		part(made, { Name = "Arc", Size = Vector3.new(0.18, 0.18, radius * math.pi * 2 / count * 0.8),
+			CFrame = frame * CFrame.Angles(0, angle, 0) * CFrame.new(radius, 0, 0),
+			Color = color, Material = Enum.Material.Neon, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+	end
+	made.WorldPivot = CFrame.new(center)
+	made:SetAttribute("Spin", speed)
+	made:AddTag("SpinRing")
+	made.Parent = model
+end
+
+-- a see-through crystal shell (plain plastic: Glass would hide what is inside)
+local function dome(model, center, diameter, color)
+	part(model, { Name = "Dome", Shape = Enum.PartType.Ball, Size = Vector3.one * diameter, Position = center, Color = color,
+		Transparency = 0.78, Reflectance = 0.2, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+end
+
+local function sparkles(model, position, color)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Color = ColorSequence.new(color, Color3.new(1, 1, 1))
+	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.3), NumberSequenceKeypoint.new(1, 0) })
+	emitter.Lifetime = NumberRange.new(1.4, 2.4)
+	emitter.Rate = 7
+	emitter.Speed = NumberRange.new(0.4, 1.2)
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.Acceleration = Vector3.new(0, 0.8, 0)
+	emitter.LightEmission = 0.8
+	local holder = point(model, "Sparkles", position)
+	holder.Size = Vector3.new(5, 3, 5)
+	emitter.Parent = holder
+end
+
 -- the paved pad the two machines stand on
 local function buildAlcove(folder)
 	local look = Config.Alcove
@@ -103,17 +152,26 @@ local function buildFusion(folder)
 	model.Name = "FusionMachine"
 	local at = look.Position
 	local dark, gold = Color3.fromRGB(38, 34, 62), Color3.fromRGB(255, 196, 40)
-	drum(model, at, 9, 0.8, dark)
-	drum(model, at + Vector3.new(0, 0.8, 0), 7, 0.4, gold, Enum.Material.Neon)
-	drum(model, at + Vector3.new(0, 1.2, 0), 4.6, 2.4, dark, nil, "Core")
-	drum(model, at + Vector3.new(0, 3.6, 0), 5.4, 0.35, gold, Enum.Material.Metal)
+	local top = plinth(model, at)
+	drum(model, at + Vector3.new(0, top, 0), 4.8, 0.3, gold, Enum.Material.Metal)
+	drum(model, at + Vector3.new(0, top + 0.3, 0), 4, 2, dark, nil, "Core")
+	drum(model, at + Vector3.new(0, top + 1.1, 0), 4.2, 0.4, Color3.fromRGB(190, 110, 255), Enum.Material.Neon)
+	drum(model, at + Vector3.new(0, top + 2.3, 0), 4.8, 0.35, gold, Enum.Material.Metal)
 	for i = 0, 3 do
 		local angle = math.rad(45 + i * 90)
-		local foot = at + Vector3.new(math.cos(angle) * 3.6, 0.8, math.sin(angle) * 3.6)
-		drum(model, foot, 0.8, 5.2, gold, Enum.Material.Metal)
-		part(model, { Name = "Tip", Shape = Enum.PartType.Ball, Size = Vector3.one * 1.3, Position = foot + Vector3.new(0, 5.7, 0), Color = Color3.fromHSV(i / 4, 0.7, 1), Material = Enum.Material.Neon })
+		local foot = at + Vector3.new(math.cos(angle) * 3.2, top, math.sin(angle) * 3.2)
+		drum(model, foot, 1.1, 0.5, gold, Enum.Material.Metal)
+		drum(model, foot, 0.6, 4, Color3.fromRGB(92, 98, 122), Enum.Material.Slate)
+		drum(model, foot + Vector3.new(0, 4, 0), 1, 0.3, gold, Enum.Material.Metal)
+		-- a little cut crystal on each pillar
+		part(model, { Name = "Tip", Size = Vector3.one * 0.8, CFrame = CFrame.new(foot + Vector3.new(0, 5, 0)) * CFrame.Angles(math.rad(45), 0, math.rad(45)), Color = Color3.fromHSV(i / 4, 0.6, 1), Material = Enum.Material.Neon, CanCollide = false })
 	end
-	local orb = part(model, { Name = "Orb", Shape = Enum.PartType.Ball, Size = Vector3.one * 2.6, Position = at + Vector3.new(0, 6, 0), Color = gold, Material = Enum.Material.Neon, CanCollide = false })
+	local heart = at + Vector3.new(0, 6.2, 0)
+	local orb = part(model, { Name = "Orb", Shape = Enum.PartType.Ball, Size = Vector3.one * 2.2, Position = heart, Color = gold, Material = Enum.Material.Neon, CanCollide = false })
+	dome(model, heart, 4.2, Color3.fromRGB(190, 150, 255))
+	ring(model, heart, 2.6, Color3.fromRGB(190, 110, 255), math.rad(22), 1.4)
+	ring(model, heart, 3.1, gold, math.rad(-18), -0.9)
+	sparkles(model, heart, gold)
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness = gold, 14, 2
 	light.Parent = orb
@@ -131,14 +189,27 @@ local function buildTotem(folder)
 	model.Name = "BoostTotem"
 	local at = look.Position
 	local wood, green = Color3.fromRGB(96, 62, 46), Color3.fromRGB(70, 245, 140)
-	drum(model, at, 7, 0.6, Color3.fromRGB(52, 58, 82))
+	local top = plinth(model, at)
+	local gold = Color3.fromRGB(255, 196, 40)
 	local colors = { Color3.fromRGB(60, 190, 110), Color3.fromRGB(245, 176, 30), Color3.fromRGB(150, 90, 230) }
 	for i, color in colors do
 		local size = 3.6 - i * 0.4
-		local block = part(model, { Name = "Block" .. i, Size = Vector3.new(size, 2, size), Position = at + Vector3.new(0, 0.6 + (i - 0.5) * 2, 0), Color = if i == 1 then wood else color, Material = Enum.Material.WoodPlanks })
+		local middle = at + Vector3.new(0, top + (i - 0.5) * 2, 0)
+		-- carved face: two glowing eyes towards the front, a gold wing each side
+		for _, side in { -1, 1 } do
+			part(model, { Name = "Eye", Size = Vector3.new(0.45, 0.45, 0.2), Position = middle + Vector3.new(side * size * 0.22, 0.1, size / 2 + 0.05), Color = green, Material = Enum.Material.Neon, CanCollide = false })
+			part(model, { Name = "Wing", Size = Vector3.new(1.3, 0.35, 0.6), CFrame = CFrame.new(middle + Vector3.new(side * (size / 2 + 0.5), 0.2, 0)) * CFrame.Angles(0, 0, side * math.rad(24)), Color = gold, Material = Enum.Material.Metal, CanCollide = false })
+		end
+		local block = part(model, { Name = "Block" .. i, Size = Vector3.new(size, 2, size), Position = middle, Color = if i == 1 then wood else color, Material = Enum.Material.WoodPlanks })
 		part(model, { Name = "Band", Size = Vector3.new(size + 0.3, 0.25, size + 0.3), Position = block.Position + Vector3.new(0, 1, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false })
 	end
-	local gem = part(model, { Name = "Crystal", Size = Vector3.one * 1.8, CFrame = CFrame.new(at + Vector3.new(0, 8.4, 0)) * CFrame.Angles(math.rad(45), 0, math.rad(45)), Color = green, Material = Enum.Material.Neon, CanCollide = false })
+	local heart = at + Vector3.new(0, 9.1, 0)
+	drum(model, at + Vector3.new(0, top + 6.1, 0), 2.6, 0.3, gold, Enum.Material.Metal)
+	dome(model, heart, 3.4, Color3.fromRGB(150, 255, 200))
+	ring(model, heart, 2.2, green, math.rad(20), 1.8)
+	ring(model, heart, 2.6, gold, math.rad(-24), -1.2)
+	sparkles(model, heart, green)
+	local gem = part(model, { Name = "Crystal", Size = Vector3.one * 1.6, CFrame = CFrame.new(heart) * CFrame.Angles(math.rad(45), 0, math.rad(45)), Color = green, Material = Enum.Material.Neon, CanCollide = false })
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness = green, 16, 2.5
 	light.Parent = gem
@@ -202,7 +273,8 @@ end
 
 -- ---------- combo streak ----------
 function Hub.combo(session, gain)
-	session.combo = math.min(Config.Combo.Max, (session.combo or 1) + gain)
+	local cap = Config.Combo.Max + Config.PerkBonus("Combo", session.data.perks.Combo)
+	session.combo = math.min(cap, (session.combo or 1) + gain)
 	session.comboAt = os.clock()
 end
 

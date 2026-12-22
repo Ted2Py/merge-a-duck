@@ -48,7 +48,7 @@ return function(ui)
 	end
 
 	local itemGrid = ui.grid(list, 1, 2, 164)
-	local ICONS = { DoubleCoins = "Coins", AutoCollect = "Bag", CoinPack = "Coins", LuckBoost = "Clover", StarterPack = "Duck", ServerLuck = "Clover" }
+	local ICONS = { DoubleCoins = "Coins", AutoCollect = "Bag", CoinPack = "CoinPackSm", LuckBoost = "Clover", StarterPack = "Duck", ServerLuck = "Clover" }
 	local cards = {}
 	for key, item in Config.Shop do
 		local card, name, about, buy
@@ -185,6 +185,14 @@ return function(ui)
 		view.CurrentCamera = camera
 	end
 	local skinButtons = {}
+	local worn -- which skin is on; set up with the first refresh
+	worn = ui.synced("Skin", "", function(key)
+		actionRemote:FireServer("Skin", key)
+	end, function()
+		if ui.refresh then
+			ui.refresh()
+		end
+	end)
 	for key, skin in Config.Skins do
 		local card = ui.card(skinGrid, skin.Order)
 		card.Name = key
@@ -196,7 +204,12 @@ return function(ui)
 		style(use, 19)
 		use.Activated:Connect(function()
 			ui.pop(use)
-			actionRemote:FireServer("Skin", key)
+			if table.find(string.split(player:GetAttribute("Skins") or "", ","), key) then
+				-- owned: wear it or take it off, shown at once
+				worn.set(if worn.value() == key then "" else key)
+			else
+				actionRemote:FireServer("Skin", key)
+			end
 		end)
 		skinButtons[key] = use
 	end
@@ -218,14 +231,16 @@ return function(ui)
 		local ownedSkins = string.split(player:GetAttribute("Skins") or "", ",")
 		for key, use in skinButtons do
 			local has = table.find(ownedSkins, key) ~= nil
-			local worn = player:GetAttribute("Skin") == key
+			local on = worn.value() == key
 			local skin = Config.Skins[key]
-			use.Text = if worn then "REMOVE" elseif has then "EQUIP" elseif skin.Unlock then skin.Unlock else skin.Price .. " coins"
-			use.BackgroundColor3 = if worn then Color3.fromRGB(255, 140, 30) elseif has then Color3.fromRGB(60, 150, 230) else Config.Theme.Gold
+			use.Text = if on then "REMOVE" elseif has then "EQUIP" elseif skin.Unlock then skin.Unlock else skin.Price .. " coins"
+			use.BackgroundColor3 = if on then Color3.fromRGB(255, 140, 30) elseif has then Color3.fromRGB(60, 150, 230) else Config.Theme.Gold
 		end
 		local left = player:GetAttribute("LuckSeconds") or 0
 		local clock = string.format("%d:%02d", left // 60, left % 60)
-		local lucky = Config.IsLucky(player)
+		local lucky = Config.PlayerLuck(player)
+		local boosted = lucky > 1
+		local stack = "x" .. lucky
 		shopButton.Text = if left > 0 then clock else "SHOP"
 		shopButton:SetAttribute("Icon", if left > 0 then "Clover" else "Shop")
 		describeBoost()
@@ -249,15 +264,16 @@ return function(ui)
 			pill.BackgroundColor3 = if on then place.Color:Lerp(Color3.new(0, 0, 0), 0.25) else Config.Theme.Grey
 			ui.edge(pill, if on then Color3.new(1, 1, 1) else Config.Popup.Slate, if on then 3 else 2)
 		end
-		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (2x luck " .. clock .. ")" elseif lucky then " (server 2x luck)" else "")
+		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (" .. stack .. " luck " .. clock .. ")" elseif boosted then " (server " .. stack .. " luck)" else "")
 		for index, tier in Config.Tiers do
 			rows[index].Text = tier.Name .. "  " .. percent(shown[index])
 		end
-		local chances = Config.MutationOdds(island and island.MutationBoost)
+		local perk = player:GetAttribute("PerkMutation")
+		local chances = Config.MutationOdds(Config.MutationBoost(island and island.MutationBoost, perk))
 		for index, mutation in Config.Mutations do
 			mutationRows[index].Text = mutation.Name .. "  " .. percent(chances[index]) .. "   (sells x" .. mutation.Multiplier .. ")"
 		end
-		hubCard.set("Duck Egg  ·  " .. ui.short(player:GetAttribute("EggCost") or 0), if lucky then "2x luck is on!" else "Starter egg", odds, Config.MutationText())
+		hubCard.set("Duck Egg  ·  " .. ui.short(player:GetAttribute("EggCost") or 0), if boosted then stack .. " luck is on!" else "Starter egg", odds, Config.MutationText(Config.MutationBoost(1, perk)))
 		for key, card in cards do
 			local item = Config.Shop[key]
 			card.frame.Visible = not item.PaidRandom or player:GetAttribute("PaidRandomAllowed") == true

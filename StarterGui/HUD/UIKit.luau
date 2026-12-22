@@ -244,17 +244,20 @@ local function sideToggles(ui)
 	local duck = Icons.holder(follow, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1.3, 1.3))
 	Icons.draw("Duck", duck)
 	local player = game:GetService("Players").LocalPlayer
+	local following
 	local function refreshFollow()
-		local on = player:GetAttribute("Follow") ~= false
-		follow.BackgroundColor3 = if on then Color3.fromRGB(60, 190, 90) else Config.Theme.Grey
+		follow.BackgroundColor3 = if following.value() then Color3.fromRGB(60, 190, 90) else Config.Theme.Grey
 	end
-	player:GetAttributeChangedSignal("Follow"):Connect(refreshFollow)
+	following = ui.synced("Follow", true, function(on)
+		ui.actionRemote:FireServer("Follow", on)
+	end, refreshFollow)
 	refreshFollow()
 	follow.Activated:Connect(function()
 		ui.pop(follow)
 		ui.play("Collect")
-		ui.actionRemote:FireServer("Follow")
-		ui.showToast(if player:GetAttribute("Follow") then "Duck stays home" else "Your best duck follows you!", Color3.fromRGB(255, 225, 90))
+		local on = not following.value()
+		following.set(on)
+		ui.showToast(if on then "Your best duck follows you!" else "Duck stays home", Color3.fromRGB(255, 225, 90))
 	end)
 	local right = toggleButton("HideActions")
 	local dot = ui.dot(left) -- something to claim behind the hidden menu

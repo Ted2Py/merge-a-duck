@@ -152,18 +152,18 @@ GameConfig.MergeFX = {
 -- 5 ducks of one rarity and finish make 1 of the next finish (Golden, Shiny, Rainbow)
 -- The two machines stand side by side in an alcove at the back of the hub, clear
 -- of every plot entrance. PromptOffset is where the button floats: up and in front.
-GameConfig.Alcove = { Center = Vector3.new(0, 0, -25), Size = Vector3.new(22, 0.12, 11),
+GameConfig.Alcove = { Center = Vector3.new(0, 0, -12), Size = Vector3.new(23, 0.12, 12),
 	Color = Color3.fromRGB(58, 66, 96), Trim = Color3.fromRGB(255, 196, 40) }
-GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-5.5, 0, -25), PromptDistance = 12,
-	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 9.6 }
+GameConfig.Fusion = { Required = 5, Cooldown = 1.5, Position = Vector3.new(-5.7, 0, -12), PromptDistance = 12,
+	PromptOffset = Vector3.new(0, 3.5, 6), SignHeight = 10.2 }
 GameConfig.Boost = {
 	Gems = 3,
 	Seconds = 5 * 60,
 	Cooldown = 2,
-	Position = Vector3.new(5.5, 0, -25),
+	Position = Vector3.new(5.7, 0, -12),
 	PromptDistance = 12,
 	PromptOffset = Vector3.new(0, 3.5, 5),
-	SignHeight = 11.4,
+	SignHeight = 12.6,
 	Multiplier = 2,
 	Kinds = {
 		Luck = { Name = "2x LUCK", Color = Color3.fromRGB(80, 235, 140) },
@@ -217,9 +217,14 @@ function GameConfig.ServerBoost(kind)
 	return (ends or 0) > workspace:GetServerTimeNow()
 end
 
--- 2x egg luck: the player's own boost or the server's
-function GameConfig.IsLucky(player)
-	return (player:GetAttribute("LuckSeconds") or 0) > 0 or GameConfig.ServerBoost("Luck")
+-- the player's own luck boost and the server's add up: 2x + 2x = 3x
+function GameConfig.LuckFactor(personal, server)
+	return 1 + (if personal then GameConfig.Shop.LuckBoost.Multiplier - 1 else 0)
+		+ (if server then GameConfig.Boost.Multiplier - 1 else 0)
+end
+
+function GameConfig.PlayerLuck(player)
+	return GameConfig.LuckFactor((player:GetAttribute("LuckSeconds") or 0) > 0, GameConfig.ServerBoost("Luck"))
 end
 
 -- ============ EVENTS AND RETENTION ============
@@ -314,15 +319,28 @@ GameConfig.Skins = {
 	Crystal = { Order = 10, Name = "Crystal", Price = 0, Unlock = "Fuse once", Color = Color3.fromRGB(100, 235, 255), ParticleRate = 2 },
 }
 GameConfig.FusionSkin = "Crystal" -- given with a player's first fusion
-GameConfig.SkinCooldown = 0.5
 
 -- ============ REBIRTH PERKS ============
 -- Each rebirth earns tokens (counted from all rebirths so far).
-GameConfig.TokensPerRebirth = 1
+GameConfig.TokensPerRebirth = 2
 GameConfig.Perks = {
-	Speed = { Order = 1, Name = "+WalkSpeed", Cost = 1, MaxLevel = 5, PerLevel = 2 },
-	Slot = { Order = 2, Name = "+1 Duck Slot", Cost = 1, MaxLevel = 5, PerLevel = 1 },
+	Speed = { Order = 1, Name = "+WalkSpeed", About = "+2 walk speed", Cost = 1, MaxLevel = 5, PerLevel = 2 },
+	Slot = { Order = 2, Name = "+1 Duck Slot", About = "one more duck", Cost = 1, MaxLevel = 5, PerLevel = 1 },
+	Magnet = { Order = 3, Name = "Magnet Radius", About = "+1.5 pickup reach", Cost = 1, MaxLevel = 4, PerLevel = 1.5 },
+	-- every mutation chance x (1 + level x PerLevel)
+	Mutation = { Order = 4, Name = "Mutation Luck", About = "+15% mutations", Cost = 2, MaxLevel = 5, PerLevel = 0.15 },
+	-- raises GameConfig.Combo.Max: x1.5 up to x2.0
+	Combo = { Order = 5, Name = "Combo Cap", About = "+0.1 max combo", Cost = 2, MaxLevel = 5, PerLevel = 0.1 },
 }
+
+function GameConfig.PerkBonus(key, level)
+	return (level or 0) * GameConfig.Perks[key].PerLevel
+end
+
+-- an island's mutation boost with the Mutation Luck perk on top
+function GameConfig.MutationBoost(islandBoost, perkLevel)
+	return (islandBoost or 1) * (1 + GameConfig.PerkBonus("Mutation", perkLevel))
+end
 GameConfig.BaseWalkSpeed = 16
 
 -- ============ LEADERBOARDS ============
@@ -333,9 +351,24 @@ GameConfig.Leaderboard = {
 	GlobalCoinsStore = "DuckSimTopCoins_v1",
 	GlobalRebirthsStore = "DuckSimTopRebirths_v1",
 	GlobalIndexStore = "DuckSimTopIndex_v1",
+	GlobalTimeStore = "DuckSimTopTime_v1", -- seconds played
 	GlobalRefresh = 90, -- seconds between all-time reads
-	IndexBoard = Vector3.new(0, 0, -6), -- the third board, between the other two
+	-- two boards each side of the hub, all turned towards FaceTo (the spawn)
+	Spots = {
+		Coins = Vector3.new(-19, 0, 7),
+		Index = Vector3.new(-18, 0, -9),
+		Rebirths = Vector3.new(19, 0, 7),
+		Time = Vector3.new(18, 0, -9),
+	},
+	FaceTo = Vector3.new(0, 0, 26),
+	Titles = { Index = "TOP INDEX", Time = "TOP TIME PLAYED" }, -- the boards built from a copy
 }
+
+-- "3h 12m" or "12m"
+function GameConfig.PlayTime(seconds)
+	local minutes = math.floor(seconds / 60)
+	return if minutes >= 60 then minutes // 60 .. "h " .. minutes % 60 .. "m" else minutes .. "m"
+end
 
 -- ============ QUESTS ============
 -- Three are active at once. A claimed quest is replaced by the next one in this
@@ -417,7 +450,7 @@ end
 
 -- the HUD icon that stands for a reward (its most exciting part)
 function GameConfig.RewardIcon(reward)
-	return if reward.Egg then "Egg" elseif reward.Tier then "Duck" elseif reward.Gems then "Sparkle"
+	return if reward.Egg then "Egg" elseif reward.Tier then "Duck" elseif reward.Gems then "Gem"
 		elseif reward.Coins then "Coins" elseif reward.LuckSeconds then "Clover" else "Coins"
 end
 
@@ -439,7 +472,26 @@ GameConfig.Bounds = { FallY = -5 }
 -- ============ HATCH STRIP ============
 -- Egg Odds, Auto and the x1/x2/x3 pills beside the BUY EGG column (pixels)
 GameConfig.ActionStrip = { Width = 60, Row = 34, Pill = 26, Gap = 3 }
-GameConfig.MultiPickCooldown = 0.2
+GameConfig.StripToggle = 22 -- height of the arrow that folds the strip away
+
+-- ============ TOGGLES ============
+-- Buttons flip at once and send the latest choice at most every Send seconds;
+-- the server applies at most one per Apply seconds and never drops the last.
+-- After Give seconds without agreement the button shows the server's value.
+GameConfig.Toggle = { Send = 0.25, Apply = 0.2, Give = 3 }
+
+-- ============ BUFF BAR ============
+-- one square per running boost, in the top-right corner (pixels)
+GameConfig.BuffBar = {
+	Size = 44, Gap = 6, Margin = 8, Top = 6,
+	PlayerListSpace = 240, -- kept clear on PC, where the player list sits
+	TipWidth = 268,
+	TapSeconds = 3, -- a tapped tooltip stays this long
+	Buffs = {
+		Luck = { Order = 1, Icon = "Luck", Name = "Luck", Color = Color3.fromRGB(80, 235, 140) },
+		Coins = { Order = 2, Icon = "CoinBoost", Name = "Coins", Color = Color3.fromRGB(255, 205, 60) },
+	},
+}
 -- island pills in the Egg Odds card: 0 = Meadow, others number GameConfig.Islands
 GameConfig.OddsTabs = { 0, 1, 4, 2, 5, 3 }
 
@@ -448,12 +500,13 @@ GameConfig.Nameplate = {
 	Width = 12, -- studs
 	Height = 2.2,
 	Up = 8.5, -- studs above the plot floor
-	MaxDistance = 90, -- farther nameplates are hidden
+	MaxDistance = 110, -- farther nameplates are hidden
+	OnTop = true, -- the floating name draws over water and scenery
 	Owned = Color3.fromRGB(255, 255, 255),
 	Own = Color3.fromRGB(120, 255, 140), -- your own plot, on your screen
 	Empty = Color3.fromRGB(255, 255, 255),
 	Plaque = Color3.fromRGB(15, 23, 42), -- backing of the sign and nameplate
-	PlaqueTransparency = 0.2,
+	PlaqueTransparency = 0.05,
 	BillboardTrim = 2.5, -- edge of the floating pill, pixels
 	Trim = Color3.fromRGB(250, 195, 50), -- gold edge (Own colour on your plot)
 	TextEdge = 2, -- black outline on the wooden sign's text, pixels
@@ -514,10 +567,9 @@ GameConfig.Shop = {
 		Name = "Small Coin Pack", Coins = 500 },
 	LuckBoost = { Kind = "Product", Id = 3749740631, Price = 49, Order = 4, PaidRandom = true,
 		Name = "2x Luck Boost", Duration = 15 * 60, Multiplier = 2, MinTier = 3 },
-	-- create these two Developer Products, then paste their ids
-	StarterPack = { Kind = "Product", Id = 0, Price = 39, Order = 5, PaidRandom = true,
+		StarterPack = { Kind = "Product", Id = 3749867693, Price = 39, Order = 5, PaidRandom = true,
 		Name = "Starter Duck Pack", Once = true, Tier = 3, Island = 1, CoinBoost = 15 * 60, Multiplier = 2 },
-	ServerLuck = { Kind = "Product", Id = 0, Price = 59, Order = 6, PaidRandom = true,
+	ServerLuck = { Kind = "Product", Id = 3749867791, Price = 59, Order = 6, PaidRandom = true,
 		Name = "Server 2x Luck" },
 }
 GameConfig.ShopCooldown = 1
@@ -622,7 +674,8 @@ function GameConfig.EggCost(eggsBought)
 	return math.floor(GameConfig.Egg.BaseCost * GameConfig.Egg.CostGrowth ^ eggsBought + 0.5)
 end
 
--- Egg odds in percent for each tier. Luck (rebirths, and the 2x boost) raises
+-- lucky: the boost multiplier from LuckFactor (true counts as one 2x boost)
+-- Egg odds in percent for each tier. Luck (rebirths, and the boosts) raises
 -- the tiers from LuckBoost.MinTier up, or everything above the egg's lowest tier
 -- if that is higher; the rest shrink so the total stays 100.
 -- bonus: the player's permanent luck (GameConfig.LuckBonus), 1 = none
@@ -646,7 +699,8 @@ function GameConfig.EggOdds(lucky, weights, rebirths, bonus)
 	for index = first, #weights do
 		high += weights[index]
 	end
-	local factor = (if lucky then boost.Multiplier else 1) * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth) * (bonus or 1)
+	local boosted = if type(lucky) == "number" then lucky elseif lucky then boost.Multiplier else 1
+	local factor = boosted * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth) * (bonus or 1)
 	factor = math.min(factor, total / high)
 	local odds = {}
 	for index, weight in weights do
@@ -768,9 +822,9 @@ GameConfig.Unlocks = {
 	},
 }
 
-function GameConfig.CollectRadius(rebirths)
+function GameConfig.CollectRadius(rebirths, perkLevel)
 	local extra = if rebirths >= GameConfig.Unlocks.Magnet then GameConfig.Unlocks.MagnetRadius else 0
-	return GameConfig.Orbs.CollectRadius + extra
+	return GameConfig.Orbs.CollectRadius + extra + GameConfig.PerkBonus("Magnet", perkLevel)
 end
 
 -- the most eggs one press can hatch
@@ -822,6 +876,13 @@ GameConfig.HudImages = {
 	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
 	LuckBoost = "rbxassetid://110344190270629",
+	-- Pass 16 art (icons_pass16/). Empty = the drawn or older icon is used.
+	Gem = "", -- gem.png
+	Luck = "", -- luck_icon.png, the buff bar clover
+	CoinBoost = "", -- coin_boost.png
+	CoinPackSm = "", -- coin_pack_sm.png, the Small Coin Pack card
+	CoinPackMd = "", -- coin_pack_md.png, for a future bigger pack
+	CoinPackLg = "", -- coin_pack_lg.png, for a future biggest pack
 
 }
 

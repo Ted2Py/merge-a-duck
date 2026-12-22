@@ -124,17 +124,28 @@ function Progression.claimGift(player, index)
 end
 
 -- ---------- aura skins ----------
-local lastSkin = setmetatable({}, { __mode = "k" })
 
--- Buys the skin if it isn't owned, otherwise puts it on or takes it off
+-- key is the skin to wear ("" = none). A skin not owned yet is bought first.
+-- GameServer spaces these out, so the last choice always lands.
 function Progression.useSkin(player, key)
 	local session = hooks.getSession(player)
-	local skin = type(key) == "string" and Config.Skins[key]
-	if not session or not skin or os.clock() - (lastSkin[player] or 0) < Config.SkinCooldown then
+	if not session or type(key) ~= "string" then
 		return
 	end
-	lastSkin[player] = os.clock()
 	local data = session.data
+	if key == "" then
+		if data.skin ~= "" then
+			data.skin = ""
+			hooks.respawnDucks(session)
+			hooks.publish(player)
+			hooks.feedback(player, "Skin", 0, "Skin taken off")
+		end
+		return
+	end
+	local skin = Config.Skins[key]
+	if not skin or data.skin == key then
+		return
+	end
 	local message
 	if not table.find(data.skins, key) then
 		if skin.Unlock then
@@ -150,9 +161,6 @@ function Progression.useSkin(player, key)
 		table.insert(data.skins, key)
 		data.skin = key
 		message = skin.Name .. " unlocked!"
-	elseif data.skin == key then
-		data.skin = ""
-		message = skin.Name .. " taken off"
 	else
 		data.skin = key
 		message = skin.Name .. " equipped"
@@ -251,6 +259,7 @@ function Progression.recordScore(userId, data)
 		[Config.Leaderboard.GlobalCoinsStore] = math.floor(data.coins),
 		[Config.Leaderboard.GlobalRebirthsStore] = data.rebirths,
 		[Config.Leaderboard.GlobalIndexStore] = #data.dex,
+		[Config.Leaderboard.GlobalTimeStore] = math.floor(data.timePlayed),
 	}
 	for name, value in scores do
 		local id = name .. userId
@@ -271,6 +280,7 @@ local BOARDS = {
 	Coins = { store = "GlobalCoinsStore", value = function(data) return data.coins end },
 	Rebirths = { store = "GlobalRebirthsStore", value = function(data) return data.rebirths end },
 	Index = { store = "GlobalIndexStore", value = function(data) return #data.dex end },
+	Time = { store = "GlobalTimeStore", value = function(data) return data.timePlayed end, text = Config.PlayTime },
 }
 local allTime = {} -- [board] = { { userId, name, value } }
 local names = {} -- [userId] = name
@@ -300,25 +310,32 @@ local function readAllTime()
 	end
 end
 
--- the third board is a copy of the Rebirths one, standing between the other two
-local function buildIndexBoard()
+-- The Index and Time boards are copies of the Rebirths one. All four then stand
+-- two each side of the hub, turned towards the spawn.
+local function buildBoards()
 	local boards = workspace.World.Boards
-	if boards:FindFirstChild("Index") then
-		return
-	end
-	local board = boards.Rebirths:Clone()
-	board.Name = "Index"
-	local screen = board.Screen
-	local spot = Config.Leaderboard.IndexBoard + Vector3.new(0, screen.Position.Y, 0)
-	local target = CFrame.lookAt(spot, spot + Vector3.zAxis)
-	local from = screen.CFrame
-	for _, item in board:GetDescendants() do
-		if item:IsA("BasePart") then
-			item.CFrame = target * from:ToObjectSpace(item.CFrame)
+	local settings = Config.Leaderboard
+	for name, title in settings.Titles do
+		if not boards:FindFirstChild(name) then
+			local board = boards.Rebirths:Clone()
+			board.Name = name
+			board.Screen.Gui.Title.Text = title
+			board.Parent = boards
 		end
 	end
-	screen.Gui.Title.Text = "TOP INDEX"
-	board.Parent = boards
+	for name, position in settings.Spots do
+		local board = boards:FindFirstChild(name)
+		local screen = board.Screen
+		local spot = Vector3.new(position.X, screen.Position.Y, position.Z)
+		local target = CFrame.lookAt(spot, Vector3.new(settings.FaceTo.X, spot.Y, settings.FaceTo.Z))
+		local from = screen.CFrame
+		for _, item in board:GetDescendants() do
+			if item:IsA("BasePart") then
+				item.CFrame = target * from:ToObjectSpace(item.CFrame)
+			end
+		end
+		board.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end
 end
 
 local function updateBoards()
@@ -342,7 +359,7 @@ local function updateBoards()
 		local gui = workspace.World.Boards[field].Screen.Gui
 		for row = 1, Config.Leaderboard.Rows do
 			local entry = ranked[row]
-			gui["Row" .. row].Text = if entry then row .. ".  " .. entry.name .. "  -  " .. math.floor(entry.value) else ""
+			gui["Row" .. row].Text = if entry then row .. ".  " .. entry.name .. "  -  " .. (if board.text then board.text(entry.value) else math.floor(entry.value)) else ""
 		end
 	end
 end
@@ -371,7 +388,7 @@ end
 function Progression.init(newHooks)
 	hooks = newHooks
 	ReplicatedStorage:SetAttribute("GoldenEndsAt", 0)
-	buildIndexBoard()
+	buildBoards()
 	task.spawn(function()
 		while true do
 			readAllTime()

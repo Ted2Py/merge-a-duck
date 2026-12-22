@@ -30,6 +30,19 @@ return function(ui)
 		task.delay(2, holder.Destroy, holder)
 	end
 
+	-- ---------- the energy rings on the hub machines ----------
+	do
+		local tags = game:GetService("CollectionService")
+		local homes = {} -- [ring] = its pivot before the first turn
+		RunService.RenderStepped:Connect(function()
+			local now = os.clock()
+			for _, ring in tags:GetTagged("SpinRing") do
+				homes[ring] = homes[ring] or ring:GetPivot()
+				ring:PivotTo(homes[ring] * CFrame.Angles(0, now * ring:GetAttribute("Spin") % (math.pi * 2), 0))
+			end
+		end)
+	end
+
 	-- ---------- island gates and egg boards ----------
 	local flash = make("Frame", { Name = "Flash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, ZIndex = 20, Active = false }, gui)
 	local unlocked, boards = {}, {}
@@ -42,14 +55,15 @@ return function(ui)
 
 	local function refreshIslands()
 		local rebirths = player:GetAttribute("Rebirths")
-		local lucky = Config.IsLucky(player)
+		local lucky = Config.PlayerLuck(player)
+		local mutationPerk = player:GetAttribute("PerkMutation")
 		for index, island in Config.Islands do
 			local cost = player:GetAttribute(island.Key .. "EggCost") or island.EggCost
 			boards[index].set(
 				island.EggName .. "  ·  " .. ui.short(cost),
-				island.Promise .. "  ·  x" .. island.CoinMultiplier .. " coins" .. (if lucky then "  ·  2x luck" else ""),
+				island.Promise .. "  ·  x" .. island.CoinMultiplier .. " coins" .. (if lucky > 1 then "  ·  x" .. lucky .. " luck" else ""),
 				Config.EggOdds(lucky, island.Odds, rebirths, player:GetAttribute("LuckBonus")),
-				Config.MutationText(island.MutationBoost)
+				Config.MutationText(Config.MutationBoost(island.MutationBoost, mutationPerk))
 			)
 
 			if rebirths then

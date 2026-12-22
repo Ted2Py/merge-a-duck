@@ -191,6 +191,8 @@ end
 
 -- drawing name -> GameConfig.HudImages name, where they differ
 local ALIAS = { Coins = "Coin", Rebirth = "Trophy", Clover = "LuckBoost" }
+-- what stands in while an icon has no uploaded art yet
+local FALLBACK = { Gem = "Sparkle", Luck = "Clover", CoinBoost = "Coins", CoinPackSm = "Coins", CoinPackMd = "Coins", CoinPackLg = "Coins" }
 
 -- Fills a square frame with the named icon, replacing what was there
 function Icons.draw(name, holder)
@@ -198,6 +200,9 @@ function Icons.draw(name, holder)
 	local square = Instance.new("UIAspectRatioConstraint")
 	square.Parent = holder
 	-- uploaded art wins; the drawing below is the fallback
+	if FALLBACK[name] and (Config.HudImages[name] or "") == "" then
+		name = FALLBACK[name]
+	end
 	local key = ALIAS[name] or name
 	local image = Config.HudImages[key]
 	local tint, island

@@ -1,5 +1,5 @@
--- Fusion Machine and Boost Totem windows, the server boost pill, the combo
--- badge and the starter tutorial checklist. HUDClient calls this once.
+-- Fusion Machine and Boost Totem windows, the buff badges, the combo badge and
+-- the starter tutorial checklist. HUDClient calls this once.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -108,8 +108,6 @@ return function(ui)
 		table.insert(ui.stack, { frame = frame, height = height, width = Config.GoldenBanner.Width })
 		return frame, stroke
 	end
-	local boostPill, boostStroke = pill("BoostPill", 30, Config.Boost.Kinds.Luck.Color)
-	local boostText = text(boostPill, UDim2.fromOffset(10, 5), UDim2.new(1, -20, 1, -10), Color3.new(1, 1, 1), 15)
 
 	local steps = Config.Tutorial.Steps
 	local guide = pill("TutorialPill", 44, Config.Tutorial.Gold)
@@ -246,31 +244,153 @@ return function(ui)
 	refreshTutorial()
 	refreshCombo()
 
+	-- ---------- buff badges, top right ----------
+	-- One square per boost: icon, how strong it is, and a bar draining as it
+	-- runs out. Hover or tap for the details.
+	local UserInputService = game:GetService("UserInputService")
+	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local look = Config.BuffBar
+	local bar = plain("Frame", { Name = "BuffBar", AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(0, look.Size), BackgroundTransparency = 1, ZIndex = 3 }, gui)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, look.Gap), SortOrder = Enum.SortOrder.LayoutOrder }, bar)
+	local tip = plain("TextLabel", { Name = "BuffTip", AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(look.TipWidth, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Config.GoldenBanner.Color, BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 14, TextWrapped = true, TextColor3 = Color3.new(1, 1, 1), Text = "", Visible = false, ZIndex = 30 }, gui)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, tip)
+	local tipEdge = make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 2, Color = Config.Theme.Gold }, tip)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, tip)
+
+	local hovered, tapped, tappedUntil = nil, nil, 0
+	local buffs = {}
+	local function refreshTip()
+		local key = hovered or (if os.clock() < tappedUntil then tapped else nil)
+		local buff = key and buffs[key]
+		tip.Visible = buff ~= nil and buff.button.Visible
+		if tip.Visible then
+			tip.Text = buff.about
+			tipEdge.Color = look.Buffs[key].Color
+		end
+	end
+	for key, info in look.Buffs do
+		local button = plain("TextButton", { Name = "Buff" .. key, Size = UDim2.fromOffset(look.Size, look.Size), LayoutOrder = info.Order, BackgroundColor3 = Config.GoldenBanner.Color, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Visible = false, ZIndex = 3 }, bar)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, button)
+		make("UIStroke", { Name = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 2, Color = info.Color }, button)
+		local scale = make("UIScale", {}, button)
+		local icon = Icons.holder(button, UDim2.fromScale(0.45, 0.42), UDim2.fromScale(0.66, 0.66), 4)
+		Icons.draw(info.Icon, icon)
+		local stack = plain("TextLabel", { Name = "Stack", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -1, 1, -7), Size = UDim2.fromOffset(24, 16), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.new(1, 1, 1), Text = "", ZIndex = 6 }, button)
+		make("UIStroke", { Thickness = 2, Color = Color3.new(0, 0, 0) }, stack)
+		local track = plain("Frame", { Name = "Drain", Position = UDim2.new(0, 4, 1, -7), Size = UDim2.new(1, -8, 0, 4), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0, ZIndex = 5 }, button)
+		local fill = plain("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = info.Color, BorderSizePixel = 0, ZIndex = 5 }, track)
+		buffs[key] = { button = button, scale = scale, stack = stack, fill = fill, peaks = {}, about = "" }
+		button.MouseEnter:Connect(function()
+			hovered = key
+			refreshTip()
+		end)
+		button.MouseLeave:Connect(function()
+			hovered = nil
+			refreshTip()
+		end)
+		button.Activated:Connect(function()
+			ui.pop(button)
+			ui.play("Collect")
+			if tapped == key and os.clock() < tappedUntil then
+				tappedUntil, hovered = 0, nil
+			else
+				tapped, tappedUntil = key, os.clock() + look.TapSeconds
+			end
+			refreshTip()
+		end)
+	end
+
+	-- top right, left of the hide arrow and clear of the PC player list, but
+	-- never on top of the coin bar
+	local function place()
+		local width = gui.AbsoluteSize.X
+		local right = width - look.Margin
+		if UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
+			right -= look.PlayerListSpace
+		end
+		local arrow = gui:FindFirstChild("HideActions")
+		if arrow and arrow.AbsolutePosition.Y - gui.AbsolutePosition.Y < look.Top + look.Size then
+			right = math.min(right, arrow.AbsolutePosition.X - gui.AbsolutePosition.X - look.Gap)
+		end
+		local coinBar = gui.TopBar
+		local needed = coinBar.AbsolutePosition.X - gui.AbsolutePosition.X + coinBar.AbsoluteSize.X + look.Gap + 2 * look.Size + look.Gap
+		right = math.min(math.max(right, needed), width - look.Margin)
+		bar.Position = UDim2.fromOffset(right, look.Top)
+		tip.Position = UDim2.fromOffset(right, look.Top + look.Size + look.Gap)
+	end
+
+	local function clock(seconds)
+		seconds = math.ceil(seconds)
+		return string.format("%d:%02d", seconds // 60, seconds % 60)
+	end
+	-- show one buff; `sources` are { who, seconds left } for the parts running
+	local function show(key, multiplier, sources)
+		local buff, info = buffs[key], look.Buffs[key]
+		for _, who in { "Personal", "Server" } do
+			local found = 0
+			for _, source in sources do
+				if source[1] == who then
+					found = source[2]
+				end
+			end
+			-- the fullest it has been is what the bar drains from
+			if found <= 0 then
+				buff.peaks[who] = nil
+			elseif not buff.peaks[who] or found > buff.peaks[who] then
+				buff.peaks[who] = found
+			end
+		end
+		if #sources == 0 then
+			buff.button.Visible = false
+			return
+		end
+		-- luck: the time until the stack drops; coins don't stack, so the longest
+		table.sort(sources, function(a, b)
+			return if key == "Luck" then a[2] < b[2] else a[2] > b[2]
+		end)
+		local first = sources[1]
+		local who = if #sources > 1 then "Server + Personal" else first[1]
+		buff.about = who .. " " .. info.Name .. ": x" .. multiplier .. " — " .. clock(first[2]) .. " left"
+		if key == "Luck" and #sources > 1 then
+			buff.about ..= "\nthen x" .. Config.LuckFactor(true, false) .. " until " .. clock(sources[2][2])
+		end
+		buff.stack.Text = "x" .. multiplier
+		buff.fill.Size = UDim2.fromScale(math.clamp(first[2] / buff.peaks[first[1]], 0, 1), 1)
+		if not buff.button.Visible then
+			buff.button.Visible = true
+			buff.scale.Scale = 1.4
+			TweenService:Create(buff.scale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		end
+	end
+
 	local active = ""
 	task.spawn(function()
 		while true do
-			local parts, now = {}, workspace:GetServerTimeNow()
+			local now = workspace:GetServerTimeNow()
 			local states = ""
-			for _, kind in { "Luck", "Coins" } do
-				local left = (ReplicatedStorage:GetAttribute("Boost" .. kind .. "EndsAt") or 0) - now
-				-- the starter pack's own coin boost shows here too
-				local own = if kind == "Coins" then player:GetAttribute("CoinBoostSeconds") or 0 else 0
-				left = math.max(left, own)
-				if left > 0 then
-					local seconds = math.ceil(left)
-					table.insert(parts, Config.Boost.Kinds[kind].Name .. " " .. string.format("%d:%02d", seconds // 60, seconds % 60))
-					states ..= kind
-					boostStroke.Color = Config.Boost.Kinds[kind].Color
+			for _, key in { "Luck", "Coins" } do
+				local own = player:GetAttribute(if key == "Luck" then "LuckSeconds" else "CoinBoostSeconds") or 0
+				local server = (ReplicatedStorage:GetAttribute("Boost" .. key .. "EndsAt") or 0) - now
+				local sources = {}
+				if own > 0 then
+					table.insert(sources, { "Personal", own })
+				end
+				if server > 0 then
+					table.insert(sources, { "Server", server })
+				end
+				local multiplier = if key == "Luck" then Config.LuckFactor(own > 0, server > 0) else Config.Boost.Multiplier
+				show(key, multiplier, sources)
+				if #sources > 0 then
+					states ..= key .. multiplier
 				end
 			end
-			boostText.Text = table.concat(parts, "  ·  ")
 			if states ~= active then
 				active = states
-				boostPill.Visible = states ~= ""
-				ui.placeBanner()
 				-- every odds display listens for attribute changes
 				player:SetAttribute("BoostTick", (player:GetAttribute("BoostTick") or 0) + 1)
 			end
+			place()
+			refreshTip()
 			task.wait(0.25)
 		end
 	end)
