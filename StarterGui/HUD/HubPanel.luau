@@ -23,7 +23,7 @@ return function(ui)
 
 	-- ---------- fusion window ----------
 	local fusionWindow, fusionList = ui.window("FusionWindow", "FUSION MACHINE")
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, fusionList)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, fusionList)
 	local intro = make("TextLabel", { Size = UDim2.new(1, -10, 0, 44), BackgroundTransparency = 1, LayoutOrder = 0, TextWrapped = true }, fusionList)
 	style(intro, 17)
 	local rows = {}
@@ -65,7 +65,7 @@ return function(ui)
 
 	-- ---------- boost totem window ----------
 	local totemWindow, totemList = ui.window("TotemWindow", "BOOST TOTEM")
-	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, totemList)
+	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, totemList)
 	local about = make("TextLabel", { Size = UDim2.new(1, -10, 0, 30), BackgroundTransparency = 1, LayoutOrder = 0, TextWrapped = true, TextScaled = false }, totemList)
 	style(about, 17)
 	local Icons = require(script.Parent:WaitForChild("Icons"))

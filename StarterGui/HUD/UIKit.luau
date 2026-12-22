@@ -136,8 +136,16 @@ local function dress(object)
 		padding.PaddingLeft = UDim.new(0, 4)
 		padding.PaddingTop = UDim.new(0, 4)
 		padding.PaddingBottom = UDim.new(0, 4)
-		padding.PaddingRight = UDim.new(0, Config.Popup.ScrollGutter)
+		padding.PaddingRight = UDim.new(0, 4)
 		padding.Parent = object
+		-- leave room for the scrollbar only while there is something to scroll
+		local function gutter()
+			local scrolls = object.AbsoluteCanvasSize.Y > object.AbsoluteWindowSize.Y + 1
+			padding.PaddingRight = UDim.new(0, if scrolls then Config.Popup.ScrollGutter else 4)
+		end
+		object:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(gutter)
+		object:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(gutter)
+		gutter()
 		return
 	end
 	if not object:IsA("GuiObject") or object.BackgroundTransparency >= 1 or object.Name == "Dot" or object:GetAttribute("Plain") then

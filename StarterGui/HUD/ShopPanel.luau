@@ -20,6 +20,7 @@ return function(ui)
 	make("UISizeConstraint", { MinSize = Vector2.new(76, 40), MaxSize = Vector2.new(150, 56) }, shopButton)
 
 	local Icons = require(script.Parent:WaitForChild("Icons"))
+	local DuckView = require(script.Parent:WaitForChild("DuckView"))
 	local window, list = ui.window("ShopWindow", "SHOP")
 	local top = Config.Popup.HeaderHeight + 6
 	local function tab(name, text, x)
@@ -52,32 +53,31 @@ return function(ui)
 	local cards = {}
 	for key, item in Config.Shop do
 		local card, name, about, buy
-		if key == "LuckBoost" or key == "StarterPack" then
+		if key == "LuckBoost" then
 			-- full width, everything centred: title, picture chips, words, button
-			local starter = key == "StarterPack"
-			local tall, chipHeight = if starter then 224 else 228, if starter then 86 else 62
-			card = ui.card(list, if starter then 2 else 3, tall)
+			local tall, chipHeight = 228, 62
+			card = ui.card(list, 2, tall)
 			name = ui.label(card, UDim2.fromOffset(12, 10), UDim2.new(1, -24, 0, 26), 22)
-			local chips
-			if starter then
-				chips = {
-					{ Icon = "Duck", Duck = { Tier = item.Tier, Origin = item.Island }, Text = Config.Islands[item.Island].Key .. " " .. Config.Tiers[item.Tier].Name, Color = Config.Tiers[item.Tier].Color },
-					{ Icon = "CoinBoost", Text = item.CoinBoost // 60 .. " min 2x", Color = Color3.fromRGB(245, 190, 40) },
-				}
-			else
-				chips = {
-					{ Icon = "Luck", Text = "x" .. item.Multiplier .. " luck", Color = Color3.fromRGB(60, 200, 110) },
-					{ Icon = "Egg", Text = "every egg", Color = Color3.fromRGB(50, 160, 255) },
-					{ Icon = "Gifts", Text = item.Duration // 60 .. " min", Color = Color3.fromRGB(240, 130, 40) },
-				}
-			end
+			local chips = {
+				{ Icon = "Luck", Text = "x" .. item.Multiplier .. " luck", Color = Color3.fromRGB(60, 200, 110) },
+				{ Icon = "Egg", Text = "every egg", Color = Color3.fromRGB(50, 160, 255) },
+				{ Icon = "Gifts", Text = item.Duration // 60 .. " min", Color = Color3.fromRGB(240, 130, 40) },
+			}
 			ui.chips(card, chips, UDim2.fromOffset(12, 44), UDim2.new(1, -24, 0, chipHeight))
 			about = ui.label(card, UDim2.fromOffset(12, 52 + chipHeight), UDim2.new(1, -24, 1, -(108 + chipHeight)), 15)
 			about.TextWrapped = true
 			buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.6, 0, 0, 38), UDim2.new(0.2, 0, 1, -48), card)
 			style(buy, 20)
 		else
-			card, name, about, buy = tile(itemGrid, item.Order + 1, ICONS[key])
+			local holder
+			card, name, about, buy, holder = tile(itemGrid, item.Order + 1, ICONS[key])
+			if key == "StarterPack" then
+				-- the duck you get, in place of an icon
+				holder:ClearAllChildren()
+				holder.Position = UDim2.new(0.5, 0, 0, 27)
+				holder.Size = UDim2.fromOffset(64, 50)
+				DuckView.create(holder, { Tier = item.Tier, Origin = item.Island, Size = UDim2.fromScale(1, 1) })
+			end
 		end
 		name.Text = item.Name
 		cards[key] = { frame = card, about = about, buy = buy, price = item.Price }
@@ -101,7 +101,7 @@ return function(ui)
 	cards.AutoCollect.about.Text = "Orbs on your plot fly into your bag. Forever."
 	cards.CoinPack.about.Text = Config.Shop.CoinPack.Coins .. " coins right now."
 	local pack = Config.Shop.StarterPack
-	cards.StarterPack.about.Text = "A " .. Config.Islands[pack.Island].Key .. " " .. Config.Tiers[pack.Tier].Name .. " duck and 2x coins.\nOne time only."
+	cards.StarterPack.about.Text = Config.Islands[pack.Island].Key .. " " .. Config.Tiers[pack.Tier].Name .. " duck + " .. pack.CoinBoost // 60 .. " min 2x.\nOne time only."
 	cards.ServerLuck.about.Text = "2x luck for EVERYONE, " .. Config.Boost.Seconds // 60 .. " min."
 
 	local function describeBoost()

@@ -316,7 +316,7 @@ return function(ui)
 
 	-- ---------- rebirth panel with perks ----------
 	local rebirthWindow, rebirthList = window("RebirthWindow", "REBIRTH")
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, rebirthList)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, rebirthList)
 	local function row(order, height)
 		local frame = make("Frame", { Size = UDim2.new(1, -10, 0, height), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = order }, rebirthList)
 		make("UICorner", { CornerRadius = UDim.new(0, 10) }, frame)
@@ -492,7 +492,7 @@ return function(ui)
 	-- ---------- merge panel ----------
 	do
 		local mergeWindow, mergeList = window("MergeWindow", "MERGE")
-		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, mergeList)
+		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, mergeList)
 		local buttons = make("Frame", { Size = UDim2.new(1, -10, 0, 56), BackgroundTransparency = 1, LayoutOrder = 0 }, mergeList)
 		local function action(name, text, x, remoteName)
 			local button = panel("TextButton", name, Color3.fromRGB(255, 140, 30), UDim2.new(0.5, -4, 0, 50), UDim2.new(x, if x > 0 then 4 else 0, 0, 3), buttons)
