@@ -555,9 +555,11 @@ GameConfig.Theme = {
 -- ============ HUD ART ============
 -- Paste the uploaded PNG ids here ("rbxassetid://123"). An empty string keeps
 -- the drawn icon. The island eggs use Egg unless they get their own image.
+-- the uploaded PNGs have a wide empty margin; this enlarges them to fill their spot
+GameConfig.HudImageZoom = 1.5
 GameConfig.HudImages = {
-	Shop = "", Index = "", Gifts = "", Quests = "", Daily = "", Codes = "",
-	Coin = "", Bag = "", Egg = "", Merge = "", Trophy = "",
+	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
+	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
 	EggVolcano = "", EggGalaxy = "", EggCloud = "",
 }
 

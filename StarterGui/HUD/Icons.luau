@@ -198,7 +198,9 @@ function Icons.draw(name, holder)
 	end
 	if image and string.match(image, "^rbxassetid://%d+") then
 		local picture = Instance.new("ImageLabel")
-		picture.Size = UDim2.fromScale(1, 1)
+		picture.AnchorPoint = Vector2.new(0.5, 0.5)
+		picture.Position = UDim2.fromScale(0.5, 0.5)
+		picture.Size = UDim2.fromScale(Config.HudImageZoom, Config.HudImageZoom)
 		picture.BackgroundTransparency = 1
 		picture.ScaleType = Enum.ScaleType.Fit
 		picture.Image = image
