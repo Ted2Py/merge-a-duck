@@ -1,0 +1,557 @@
+-- Every tunable gameplay number lives here (CLAUDE.md rule 1).
+local GameConfig = {}
+
+GameConfig.StartingCoins = 30
+GameConfig.StarterDuckTier = 1
+
+-- Eggs: price = BaseCost * CostGrowth ^ (eggs bought since the last rebirth), rounded
+GameConfig.Egg = {
+	BaseCost = 50,
+	CostGrowth = 1.22,
+	BuyCooldown = 0.6,
+	PromptDistance = 10,
+}
+
+-- Orb sell value = BaseSellValue * tier Multiplier * rebirth multiplier
+GameConfig.BaseSellValue = 5
+
+-- ============ LOCKED ISLANDS ============
+-- The position in this list is stored on each duck hatched there, so only add
+-- new islands at the END. Odds are percents per tier and must add up to 100;
+-- a 0 means that rarity never comes out of the egg.
+-- CoinMultiplier: ducks from this egg drop orbs worth this many times more.
+GameConfig.Islands = {
+	{ Key = "Volcano",
+		Accessories = { "Horns", "LavaTail" }, Name = "Volcano Island", EggName = "Volcano Egg", Rebirths = 1,
+		EggCost = 1500, CostGrowth = 1.28, CoinMultiplier = 2,
+		Odds = { 0, 62, 27, 8.5, 2, 0.5 }, Promise = "NO COMMONS!", CrystalValue = 30, Color = Color3.fromRGB(255, 110, 30), Tint = Color3.fromRGB(255, 225, 200) },
+	{ Key = "Galaxy",
+		Accessories = { "SaturnRing", "OrbitStars" }, Name = "Galaxy Island", EggName = "Galaxy Egg", Rebirths = 3,
+		EggCost = 20000, CostGrowth = 1.28, CoinMultiplier = 4,
+		Odds = { 0, 0, 72, 20, 6.5, 1.5 }, Promise = "RARE OR BETTER!", CrystalValue = 100, Color = Color3.fromRGB(180, 100, 255), Tint = Color3.fromRGB(210, 195, 255) },
+	-- MutationBoost multiplies every mutation chance for eggs hatched here
+	{ Key = "Cloud",
+		Accessories = { "Wings", "Halo" }, Name = "Cloud Island", EggName = "Heaven Egg", Rebirths = 6,
+		EggCost = 200000, CostGrowth = 1.3, CoinMultiplier = 8, MutationBoost = 2,
+		Odds = { 0, 0, 0, 82, 15, 3 }, Promise = "EPIC OR BETTER!", CrystalValue = 400, Color = Color3.fromRGB(255, 215, 100), Tint = Color3.fromRGB(255, 244, 210) },
+}
+
+-- ============ ISLAND CRYSTALS ============
+-- Walk up to one and it bursts into orbs only you can collect. Each orb is
+-- worth the island's CrystalValue (above) before the rebirth multiplier.
+GameConfig.Crystals = {
+	PerIsland = 4,
+	Distance = 16, -- studs from the island centre
+	TriggerRadius = 6,
+	Cooldown = 30, -- seconds, per player and crystal
+	Orbs = 6,
+	Scatter = 4.5,
+	Lifetime = 20, -- uncollected orbs vanish
+	PickupDelay = 0.8, -- so you see the burst before picking it up
+}
+
+-- ============ FOLLOWER DUCK ============
+GameConfig.Follower = {
+	Scale = 0.85, -- size compared with the same duck on a plot
+	Back = 4.5, -- studs behind the player
+	Side = 2,
+	Sharpness = 6, -- higher follows more tightly
+	SnapDistance = 40, -- farther than this it jumps to you
+	HopHeight = 0.7,
+	HopSpeed = 9,
+}
+
+-- ============ PLOT FLOCK ============
+GameConfig.Flock = {
+	Speed = 1.7, -- studs per second
+	PauseMin = 0.8,
+	PauseMax = 3.5,
+	Margin = 2.2, -- never closer than this to the plot edge
+	Spacing = 2.8, -- ducks push apart inside this distance
+	TurnSharpness = 8,
+	WaddleDegrees = 9,
+	WaddleSpeed = 9,
+	HopHeight = 1.2,
+	HopTime = 0.45,
+	QuackChance = 0.3, -- share of orb drops that get a hop and a pop-up
+	QuackGap = 0.7, -- at least this long between two pop-ups
+	OrbFlyTime = 0.3,
+}
+
+-- ============ REBIRTH REWARDS ============
+-- On top of the coin multiplier (GameConfig.Rebirth). Duck slots are in GameConfig.Ducks.
+GameConfig.RebirthBonus = {
+	SpeedPerRebirth = 0.10, -- +10% walk speed
+	LuckPerRebirth = 0.05, -- +5% on the rarer tiers of every egg
+	-- badge above the head; the last entry reached is used
+	Badges = {
+		{ Rebirths = 1, Color = Color3.fromRGB(235, 160, 90) },
+		{ Rebirths = 3, Color = Color3.fromRGB(150, 230, 255) },
+		{ Rebirths = 6, Color = Color3.fromRGB(255, 210, 50) },
+	},
+}
+
+-- ============ MUTATIONS ============
+-- Rolled once on every egg hatch, on top of rarity. Chance is a percent; the
+-- chances are exclusive (a duck has at most one). The position in this list is
+-- stored on the duck, so only add new mutations at the END, best last: merging
+-- keeps the best mutation of the ducks used.
+GameConfig.Mutations = {
+	{ Name = "Golden", Short = "G", Accent = "Crown", Chance = 10, Multiplier = 2, Color = Color3.fromRGB(255, 196, 20) },
+	{ Name = "Shiny", Short = "S", Accent = "Twinkle", Chance = 3, Multiplier = 3.5, Color = Color3.fromRGB(150, 240, 255) },
+	{ Name = "Rainbow", Short = "R", Accent = "Rainbow", Chance = 0.5, Multiplier = 6, Color = Color3.fromRGB(255, 90, 200),
+		Rainbow = true, Announce = true },
+}
+GameConfig.MutationLook = { RingRadius = 0.72, Stars = 3, OrbitSpeed = 1.4, RainbowSpeed = 0.35, ParticleRate = 3 }
+
+-- ============ EVENTS AND RETENTION ============
+GameConfig.GoldenEvent = {
+	Every = 10 * 60, -- seconds between event starts
+	Duration = 60,
+	OrbMultiplier = 3,
+}
+GameConfig.Announce = {
+	MinTier = 5, -- Legendary and up are announced to the whole server
+	Seconds = 3.5,
+	Confetti = 40,
+}
+-- Free gifts for time played this visit. Each needs one of Coins, LuckSeconds or Tier.
+GameConfig.Gifts = {
+	{ Minutes = 2, Coins = 100 },
+	{ Minutes = 5, LuckSeconds = 3 * 60 },
+	{ Minutes = 10, Coins = 750 },
+	{ Minutes = 15, Tier = 3 },
+}
+
+-- ============ GAME FEEL ============
+GameConfig.Bob = { Height = 0.22, Speed = 2.6, TiltDegrees = 5, MaxDistance = 160 }
+GameConfig.HatchSeconds = 0.8
+-- Background music. Swap the Id to change the track.
+GameConfig.Music = { Id = 1841885938, Volume = 0.18 }
+
+-- ============ LOOKS ============
+GameConfig.Clouds = { DegreesPerSecond = 0.7, BobHeight = 0.6 }
+GameConfig.UIStyle = {
+	BorderThickness = 2.5,
+	BorderColor = Color3.fromRGB(28, 24, 48),
+	Shade = 0.72, -- bottom of each button is this much as bright as the top
+	PressScale = 0.92,
+	ShadowDrop = 4, -- pixels the drop shadow sits below a button
+	ShadowTransparency = 0.55,
+	ShineEvery = 3.2, -- seconds between shimmer sweeps on the main buttons
+	ShineTime = 0.7,
+}
+
+-- Duck aura skins, bought once with coins and worn by every duck on your plot
+GameConfig.Skins = {
+	Golden = { Order = 1, Name = "Golden Glow", Price = 2500, Color = Color3.fromRGB(255, 200, 40),
+		Reflectance = 0.25, ParticleRate = 2 },
+	Cyber = { Order = 2, Name = "Cyber", Price = 7500, Color = Color3.fromRGB(40, 230, 255),
+		ParticleRate = 0, PulseSpeed = 4 },
+	Lava = { Order = 3, Name = "Lava", Price = 20000, Color = Color3.fromRGB(255, 90, 20),
+		ParticleRate = 3, Rise = 3 },
+	Galaxy = { Order = 4, Name = "Galaxy", Price = 50000, Color = Color3.fromRGB(215, 90, 255),
+		ParticleRate = 2, Stars = 3, OrbitSpeed = 2.2 },
+}
+GameConfig.SkinCooldown = 0.5
+
+-- ============ REBIRTH PERKS ============
+-- Each rebirth earns tokens (counted from all rebirths so far).
+GameConfig.TokensPerRebirth = 1
+GameConfig.Perks = {
+	Speed = { Order = 1, Name = "+WalkSpeed", Cost = 1, MaxLevel = 5, PerLevel = 2 },
+	Slot = { Order = 2, Name = "+1 Duck Slot", Cost = 1, MaxLevel = 5, PerLevel = 1 },
+}
+GameConfig.BaseWalkSpeed = 16
+
+-- ============ LEADERBOARDS ============
+GameConfig.Leaderboard = {
+	Refresh = 3, -- seconds between board updates
+	Rows = 6,
+	-- all-time scores, written when a player saves
+	GlobalCoinsStore = "DuckSimTopCoins_v1",
+	GlobalRebirthsStore = "DuckSimTopRebirths_v1",
+}
+
+-- ============ QUESTS ============
+-- Three are active at once. A claimed quest is replaced by the next one in this
+-- list; after the last it starts over with Goal and Coins grown by CycleGrowth.
+-- Stat: Hatch (eggs bought), Merge, Sell (coins earned), Collect (orbs picked up),
+-- Rebirth (total rebirths, not counted per quest). Once = never comes back.
+GameConfig.Quests = {
+	Active = 3,
+	CycleGrowth = 0.5,
+	-- Island = only offered once that island is unlocked (number in GameConfig.Islands).
+	-- The first number in Text is replaced by the goal.
+	Pool = {
+		{ Key = "Eggs", Text = "Hatch 5 eggs", Stat = "Hatch", Goal = 5, Coins = 150 },
+		{ Key = "Merges", Text = "Merge 2 times", Stat = "Merge", Goal = 2, Coins = 250 },
+		{ Key = "Mutant", Text = "Trigger mutations: 1", Stat = "Mutation", Goal = 1, Coins = 400 },
+		{ Key = "Sales", Text = "Sell 200 coins of orbs", Stat = "Sell", Goal = 200, Coins = 100 },
+		{ Key = "Volcano", Text = "Unlock Volcano Island", Stat = "Rebirth", Goal = 1, Coins = 1000, Once = true },
+		{ Key = "VolcanoEggs", Text = "Hatch 3 Volcano eggs", Stat = "HatchVolcano", Island = 1, Goal = 3, Coins = 1500 },
+		{ Key = "Orbs", Text = "Collect 50 orbs", Stat = "Collect", Goal = 50, Coins = 150 },
+		{ Key = "Crystals", Text = "Harvest 3 island crystals", Stat = "Crystal", Island = 1, Goal = 3, Coins = 1200 },
+		{ Key = "GalaxyEggs", Text = "Hatch 3 Galaxy eggs", Stat = "HatchGalaxy", Island = 2, Goal = 3, Coins = 15000 },
+		{ Key = "BigMerges", Text = "Merge 5 times", Stat = "Merge", Goal = 5, Coins = 900 },
+		{ Key = "CloudEggs", Text = "Hatch 3 Cloud eggs", Stat = "HatchCloud", Island = 3, Goal = 3, Coins = 150000 },
+		{ Key = "BigSales", Text = "Sell 2000 coins of orbs", Stat = "Sell", Goal = 2000, Coins = 0, Tier = 3 },
+	},
+}
+
+-- ============ DAILY LOGIN STREAK ============
+-- One claim per day (days change at midnight UTC). Missing a day restarts at day 1.
+-- Each reward needs one of Coins, LuckSeconds or Tier.
+GameConfig.Daily = {
+	DayLength = 24 * 60 * 60,
+	PopupDelay = 3, -- seconds after joining, returning players only
+	Rewards = {
+		{ Coins = 200 },
+		{ LuckSeconds = 5 * 60 },
+		{ Coins = 500 },
+		{ LuckSeconds = 10 * 60 },
+		{ Coins = 1500 },
+		{ LuckSeconds = 15 * 60 },
+		{ Tier = 4 }, -- a free Epic duck
+	},
+}
+
+-- ============ HUD LAYOUT AND PANEL MOTION ============
+GameConfig.Menu = {
+	Order = { "Shop", "Index", "Gifts", "Quests", "Daily", "Codes" }, -- 2 per row
+	-- the follow-duck switch sits under the hide arrow
+	CellOfHeight = 0.16, CellOfWidth = 0.15, MinCell = 46, MaxCell = 72, Gap = 6,
+	ToggleSize = 36, -- the little arrows that hide each side bar
+	Left = 10, TopLandscape = 0.16, TopPortrait = 0.29, MinTop = 52,
+}
+GameConfig.PanelMotion = { Open = 0.22, Close = 0.12, Scale = 0.85, Slide = 0.05, Backdrop = 0.55 }
+GameConfig.ActionsHeight = { Landscape = 0.5, Portrait = 0.42 } -- Buy Egg / Merge / Rebirth column
+
+-- ============ WORLD TEXT ============
+-- One look for every floating label and sign in the 3D world
+GameConfig.WorldText = {
+	MaxDistance = 130, -- farther labels are hidden
+	Stroke = 0.1, -- outline thickness as a share of the text height
+	Padding = 0.04,
+	OddsHeight = 8, -- hub egg odds board, studs above the egg (clears the EGGS sign)
+}
+
+-- ============ DUCK INDEX LOOK ============
+GameConfig.IndexStyle = {
+	-- card colour per tier, in the same order as GameConfig.Tiers
+	Cards = {
+		Color3.fromRGB(255, 190, 30), Color3.fromRGB(50, 205, 85), Color3.fromRGB(30, 150, 255),
+		Color3.fromRGB(165, 70, 255), Color3.fromRGB(255, 125, 20), Color3.fromRGB(255, 45, 125),
+	},
+	Unknown = Color3.fromRGB(52, 58, 92),
+	Zoom = 0.82, -- camera distance; smaller makes the duck bigger
+	Card = Color3.fromRGB(38, 48, 76), -- card behind a discovered duck
+	SwingDegrees = 28, -- discovered ducks turn gently from side to side
+	SwingSpeed = 1.6,
+}
+
+-- ============ NEW PLAYER GUIDES ============
+-- Sparkling markers at the Sell Ring, Eggs and both bridges, plus a trail to your plot.
+GameConfig.Guides = {
+	HideAfterRebirths = 1,
+	ArrowSize = Vector2.new(4, 3), -- studs
+	ArrowGap = 0.4, -- clearance above the sign under it, at the lowest point of the bob
+	ArrowBob = 0.8,
+	SparkleRate = 6,
+	TrailReach = 10, -- the plot trail disappears this close to your plot
+}
+
+-- ============ ROBUX SHOP ============
+-- PASTE YOUR REAL IDS HERE after publishing (Creator Hub > Monetization).
+-- Id = 0 means "not set up yet": the button shows but nothing can be bought.
+-- Price is only shown while Id is 0; after that the real Creator Hub price is shown,
+-- so set the same price there.
+-- PaidRandom = true: hidden from players whose region restricts paid random items
+-- (it is, or affects, currency or luck used on eggs).
+GameConfig.Shop = {
+	-- Game passes (bought once)
+	DoubleCoins = { Kind = "Pass", Id = 2130168703, Price = 149, Order = 1, PaidRandom = true,
+		Name = "2x Coins", Multiplier = 2 },
+	AutoCollect = { Kind = "Pass", Id = 2129500584, Price = 199, Order = 2, PaidRandom = false,
+		Name = "Auto-Collect", Interval = 0.5, OrbsPerPull = 4 },
+	-- Developer products (repeatable)
+	CoinPack = { Kind = "Product", Id = 3749740512, Price = 25, Order = 3, PaidRandom = true,
+		Name = "Small Coin Pack", Coins = 500 },
+	LuckBoost = { Kind = "Product", Id = 3749740631, Price = 49, Order = 4, PaidRandom = true,
+		Name = "2x Luck Boost", Duration = 15 * 60, Multiplier = 2, MinTier = 3 },
+}
+GameConfig.ShopCooldown = 1
+GameConfig.ReceiptHistory = 100 -- purchase ids remembered per player
+
+-- Odds are relative weights (they add up to 100, so they read as percentages).
+-- Each Multiplier is more than 3x the one below, so a 3-to-1 merge always earns more.
+-- Tint nil = the duck keeps its original baked texture untouched (Common).
+GameConfig.Tiers = {
+	{ Name = "Common",    Odds = 60,  Multiplier = 1,   DropInterval = 3.0, Scale = 1.00, Color = Color3.fromRGB(255, 255, 255),
+		Accessories = {}, Particles = 0 },
+	{ Name = "Uncommon",  Odds = 25,  Multiplier = 3.5, DropInterval = 3.0, Scale = 1.10, Color = Color3.fromRGB(90, 230, 90), Accessories = { "Bowtie" }, Particles = 0 },
+	{ Name = "Rare",      Odds = 10,  Multiplier = 12,  DropInterval = 3.0, Scale = 1.20, Color = Color3.fromRGB(50, 160, 255), Accessories = { "Shades" }, Particles = 2 },
+	{ Name = "Epic",      Odds = 4,   Multiplier = 42,  DropInterval = 2.8, Scale = 1.30, Color = Color3.fromRGB(175, 80, 255), Accessories = { "Tufts", "Gem" }, Particles = 3 },
+	{ Name = "Legendary", Odds = 0.9, Multiplier = 150, DropInterval = 2.6, Scale = 1.42, Color = Color3.fromRGB(255, 190, 20), Accessories = { "Crown", "Bowtie" }, Particles = 5 },
+	{ Name = "Mythic",    Odds = 0.1, Multiplier = 550, DropInterval = 2.4, Scale = 1.55, Color = Color3.fromRGB(255, 50, 110), Accessories = { "Crown", "Shades", "Tufts", "Flames" }, Particles = 6 },
+}
+
+GameConfig.Ducks = {
+	StartSlots = 8, -- duck slots before any rebirth
+	SlotsPerRebirth = 1,
+	MaxPerPlot = 25, -- the most rebirths can give (the slot perk adds to this)
+	GridColumns = 5,
+	GridSpacing = 3.4,
+	Height = 2.6, -- studs, before the tier Scale
+}
+
+GameConfig.Collision = { Ducks = "Ducks", Orbs = "Orbs", Players = "Players" }
+
+GameConfig.Orbs = {
+	MaxPerPlot = 50, -- orbs drawn on one plot; past this, old ones melt together
+	-- Holds = how many duck drops one merged orb is made of (their value is added up)
+	Silver = { Holds = 5, Size = 1.6, Color = Color3.fromRGB(205, 225, 255), LightRange = 6 },
+	Gold = { Holds = 10, Size = 2.1, Color = Color3.fromRGB(255, 190, 0), LightRange = 9 },
+	MaxCarried = 60,
+	CollectRadius = 5,
+	Scatter = 2.2,
+	Size = 1.1,
+}
+
+GameConfig.Sell = {
+	Cooldown = 0.5,
+}
+
+GameConfig.Merge = {
+	Required = 3, -- 3 ducks of one tier make 1 of the next
+	Cooldown = 1,
+}
+
+-- One code per video. Each player can redeem each code once.
+-- Note: ReplicatedStorage is readable by clients, so treat codes as public.
+GameConfig.Codes = {
+	DUCK1 = { Coins = 150, Tier = 3 },
+	QUACK = { Coins = 150, Tier = 3 },
+	SECRET = { Coins = 150, Tier = 3 },
+}
+GameConfig.CodeCooldown = 2
+GameConfig.CodeMaxLength = 20
+
+GameConfig.Rebirth = {
+	BaseCost = 3500,
+	CostGrowth = 2.8,
+	MultiplierPerRebirth = 1.0, -- +100% sell value per rebirth
+	Cooldown = 1,
+}
+
+GameConfig.Server = {
+	Tick = 0.2,
+}
+
+GameConfig.Data = {
+	StoreName = "DuckSimData_v1",
+	CodeStatsStore = "DuckSimCodeStats_v1", -- redemption totals per code
+	AutoSaveInterval = 60,
+	Retries = 3,
+	RetryDelay = 2,
+}
+
+-- Creator Store audio (free). Swap IDs here.
+GameConfig.Sounds = {
+	Collect = { Id = 4612375802, Volume = 0.35, Speed = 1.2 },
+	Sell = { Id = 90531793028786, Volume = 0.7, Speed = 1 },
+	Purchase = { Id = 90531793028786, Volume = 0.8, Speed = 1.4 },
+	Hatch = { Id = 134383970285022, Volume = 0.8, Speed = 1 },
+	Merge = { Id = 4612375802, Volume = 0.8, Speed = 0.7 },
+	Code = { Id = 90531793028786, Volume = 0.7, Speed = 1.2 },
+	Rebirth = { Id = 1169806635, Volume = 0.8, Speed = 0.7 },
+	Error = { Id = 134383970285022, Volume = 0.5, Speed = 0.55 },
+	Crack = { Id = 4612375802, Volume = 0.6, Speed = 0.5 },
+	Unlock = { Id = 1169806635, Volume = 0.9, Speed = 1.1 },
+	Announce = { Id = 90531793028786, Volume = 0.8, Speed = 0.85 },
+	Gift = { Id = 90531793028786, Volume = 0.7, Speed = 1.6 },
+}
+
+function GameConfig.EggCost(eggsBought)
+	return math.floor(GameConfig.Egg.BaseCost * GameConfig.Egg.CostGrowth ^ eggsBought + 0.5)
+end
+
+-- Egg odds in percent for each tier. Luck (rebirths, and the 2x boost) raises
+-- the tiers from LuckBoost.MinTier up, or everything above the egg's lowest tier
+-- if that is higher; the rest shrink so the total stays 100.
+function GameConfig.EggOdds(lucky, weights, rebirths)
+	if not weights then
+		weights = {}
+		for index, tier in GameConfig.Tiers do
+			weights[index] = tier.Odds
+		end
+	end
+	local boost = GameConfig.Shop.LuckBoost
+	local total, floor = 0, nil
+	for index, weight in weights do
+		total += weight
+		if weight > 0 and not floor then
+			floor = index
+		end
+	end
+	local first = math.max(boost.MinTier, floor + 1)
+	local high = 0
+	for index = first, #weights do
+		high += weights[index]
+	end
+	local factor = (if lucky then boost.Multiplier else 1) * (1 + (rebirths or 0) * GameConfig.RebirthBonus.LuckPerRebirth)
+	factor = math.min(factor, total / high)
+	local odds = {}
+	for index, weight in weights do
+		local percent = weight / total * 100
+		if index >= first then
+			percent *= factor
+		elseif total > high then
+			percent *= (total - high * factor) / (total - high)
+		end
+		odds[index] = percent
+	end
+	return odds
+end
+
+-- A saved duck is one number: tier + 10 x the island it hatched on (0 = hub)
+-- + 100 x its mutation (0 = none)
+function GameConfig.MaxDucks(data)
+	return GameConfig.BaseSlots(data.rebirths) + (data.perks.Slot or 0) * GameConfig.Perks.Slot.PerLevel
+end
+function GameConfig.BaseSlots(rebirths)
+	return math.min(GameConfig.Ducks.MaxPerPlot, GameConfig.Ducks.StartSlots + rebirths * GameConfig.Ducks.SlotsPerRebirth)
+end
+function GameConfig.DuckTier(duck)
+	return duck % 10
+end
+function GameConfig.DuckOrigin(duck)
+	return (duck // 10) % 10
+end
+function GameConfig.DuckMutation(duck)
+	return duck // 100
+end
+function GameConfig.MakeDuck(tier, origin, mutation)
+	return tier + 10 * origin + 100 * mutation
+end
+function GameConfig.DuckName(tier, mutation)
+	local info = GameConfig.Mutations[mutation]
+	return (if info then info.Name .. " " else "") .. GameConfig.Tiers[tier].Name
+end
+-- percent chance of each mutation; boost comes from the island
+function GameConfig.MutationOdds(boost)
+	local odds = {}
+	for index, mutation in GameConfig.Mutations do
+		odds[index] = mutation.Chance * (boost or 1)
+	end
+	return odds
+end
+function GameConfig.MutationText(boost)
+	local parts = {}
+	for index, chance in GameConfig.MutationOdds(boost) do
+		parts[index] = GameConfig.Mutations[index].Name .. " " .. GameConfig.Percent(chance)
+	end
+	return table.concat(parts, "  ")
+end
+function GameConfig.IslandEggCost(island, eggsBought)
+	return math.floor(island.EggCost * island.CostGrowth ^ eggsBought + 0.5)
+end
+
+function GameConfig.RebirthCost(rebirths)
+	return math.floor(GameConfig.Rebirth.BaseCost * GameConfig.Rebirth.CostGrowth ^ rebirths + 0.5)
+end
+
+function GameConfig.WalkSpeed(rebirths, perkLevel)
+	local base = GameConfig.BaseWalkSpeed + perkLevel * GameConfig.Perks.Speed.PerLevel
+	return base * (1 + rebirths * GameConfig.RebirthBonus.SpeedPerRebirth)
+end
+
+function GameConfig.RebirthMultiplier(rebirths)
+	return 1 + rebirths * GameConfig.Rebirth.MultiplierPerRebirth
+end
+
+-- every percentage on screen goes through here: whole, or one decimal at most
+function GameConfig.Percent(value)
+	if value > 0 and value < 0.1 then
+		return "<0.1%"
+	end
+	local text = string.format("%.1f", value):gsub("%.0$", "")
+	return text .. "%"
+end
+
+-- the dark card floating over each egg (size in studs)
+GameConfig.EggCard = {
+	Width = 8.4,
+	Height = 5,
+	MaxDistance = 34,
+	Color = Color3.fromRGB(18, 24, 44),
+	Transparency = 0.25,
+	Edge = 0.75, -- outline transparency
+}
+-- where the hatch button floats: this far in front of the egg, and this far up
+GameConfig.EggPrompt = { Out = 1.8, Up = 1 }
+
+-- the BUY EGG button follows the player: within IslandRadius studs of an island
+-- centre it sells that island's egg
+GameConfig.BuyButton = { IslandRadius = 27, CheckEvery = 0.25 }
+
+-- moving accessories: galaxy star specks and shiny twinkles
+GameConfig.DuckMotion = { OrbitSpeed = 1.6, TwinkleSpeed = 3.5 }
+
+-- ============ REBIRTH UNLOCKS ============
+-- the number is how many rebirths it takes
+GameConfig.Unlocks = {
+	FastTravel = 1,
+	Magnet = 1,
+	AutoHatch = 2,
+	MultiHatch = { { Rebirths = 3, Count = 2 }, { Rebirths = 5, Count = 3 } }, -- best last
+	MagnetRadius = 5, -- extra pickup studs once Magnet is unlocked
+	AutoInterval = 1.2, -- seconds between automatic hatches
+	TravelCooldown = 2,
+	ArriveDistance = 14, -- studs from an island centre, on the bridge side
+	-- shown on the Rebirth card as "NEW", by rebirth number
+	Names = {
+		[1] = "Fast Travel + Magnet + Volcano",
+		[2] = "Auto-Hatch",
+		[3] = "Hatch x2 + Galaxy",
+		[5] = "Hatch x3",
+		[6] = "Cloud Island",
+	},
+}
+
+function GameConfig.CollectRadius(rebirths)
+	local extra = if rebirths >= GameConfig.Unlocks.Magnet then GameConfig.Unlocks.MagnetRadius else 0
+	return GameConfig.Orbs.CollectRadius + extra
+end
+
+-- the most eggs one press can hatch
+function GameConfig.MaxHatch(rebirths)
+	local count = 1
+	for _, step in GameConfig.Unlocks.MultiHatch do
+		if rebirths >= step.Rebirths then
+			count = step.Count
+		end
+	end
+	return count
+end
+
+-- panel colours: dark navy windows, slate cards, gold and emerald actions
+GameConfig.Theme = {
+	Window = Color3.fromRGB(22, 30, 54),
+	Card = Color3.fromRGB(42, 54, 86),
+	CardEdge = Color3.fromRGB(96, 120, 178),
+	Track = Color3.fromRGB(14, 18, 34),
+	Gold = Color3.fromRGB(245, 176, 30),
+	Emerald = Color3.fromRGB(34, 190, 108),
+	Grey = Color3.fromRGB(84, 94, 122),
+}
+
+-- uploaded menu art (icons_pass9 PNGs): paste "rbxassetid://123" to replace a
+-- drawn icon; leave "" to keep the drawn one
+GameConfig.MenuImages = { Shop = "", Index = "", Gifts = "", Quests = "", Daily = "", Codes = "" }
+
+-- where the middle of the BUY / MERGE / REBIRTH column sits (share of screen
+-- height); lower in portrait so the message banners fit above it
+GameConfig.ActionsCentre = { Landscape = 0.42, Portrait = 0.49 }
+
+return GameConfig

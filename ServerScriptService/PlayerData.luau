@@ -1,0 +1,95 @@
+-- DataStore load/save for coins, ducks, rebirths and eggs bought.
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.GameConfig)
+
+local PlayerData = {}
+
+local function getStore()
+	return DataStoreService:GetDataStore(Config.Data.StoreName)
+end
+
+local function retry(action)
+	local result
+	for attempt = 1, Config.Data.Retries do
+		local ok, value = pcall(action)
+		if ok then
+			return true, value
+		end
+		result = value
+		if attempt < Config.Data.Retries then
+			task.wait(Config.Data.RetryDelay)
+		end
+	end
+	warn("[PlayerData] " .. tostring(result))
+	return false, result
+end
+
+local function defaults()
+	return {
+		version = 1,
+		coins = Config.StartingCoins,
+		ducks = { Config.StarterDuckTier },
+		rebirths = 0,
+		eggsBought = 0,
+		codes = {}, -- [code] = time redeemed
+		firstCode = "",
+		receipts = {}, -- purchase ids already granted
+		discovered = {}, -- tiers ever owned, for the Duck Index
+		mutations = {}, -- tier + 10 x mutation ever owned, for the Duck Index
+		islandEggs = {}, -- [island key] = eggs bought since the last rebirth
+		skins = {}, -- aura skins owned
+		skin = "", -- equipped skin, "" = none
+		perks = {}, -- [perk key] = level bought with rebirth tokens
+		quests = {}, -- active quest slots, see Rewards
+		daily = {}, -- { day, lastDay, lastTime }
+		follow = true, -- best duck walks behind the player
+		luckSeconds = 0, -- luck boost time left, counts down while playing
+	}
+end
+
+PlayerData.defaults = defaults
+
+-- Returns data, loaded. When loaded is false the caller must not save,
+-- so a failed load can never overwrite a real save.
+function PlayerData.load(userId)
+	local ok, saved = retry(function()
+		return getStore():GetAsync("User_" .. userId)
+	end)
+	if not ok then
+		return defaults(), false
+	end
+	local data = defaults()
+	if type(saved) == "table" then
+		for key in data do
+			if saved[key] ~= nil then
+				data[key] = saved[key]
+			end
+		end
+	end
+	if #data.ducks == 0 then
+		data.ducks = { Config.StarterDuckTier }
+	end
+	return data, true
+end
+
+function PlayerData.save(userId, data)
+	return (retry(function()
+		getStore():UpdateAsync("User_" .. userId, function()
+			return data, { userId }
+		end)
+	end))
+end
+
+-- Running totals per code, to compare which video brings players
+function PlayerData.countCode(code, first)
+	retry(function()
+		local stats = DataStoreService:GetDataStore(Config.Data.CodeStatsStore)
+		stats:IncrementAsync(code, 1)
+		if first then
+			stats:IncrementAsync(code .. "_first", 1)
+		end
+	end)
+end
+
+return PlayerData

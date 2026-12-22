@@ -1,0 +1,23 @@
+# secrets and local settings
+.env
+.env.*
+*.key
+*.pem
+*secret*
+*cookie*
+.claude/
+
+# Studio files and temp captures
+*.rbxl
+*.rbxlx
+*.lock
+captures/
+*.tmp
+
+# heavy art
+icons*/
+assets/
+*.png
+*.jpg
+*.glb
+*.fbx

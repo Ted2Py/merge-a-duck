@@ -1,0 +1,255 @@
+-- Island locks, golden event, hatch announcements, duck index and playtime gifts.
+-- GameServer owns the sessions and passes in what this needs. Numbers are in GameConfig.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.GameConfig)
+local Players = game:GetService("Players")
+
+local Progression = {}
+
+local hooks -- { getSession, publish, feedback, broadcast, spawnDuck }
+
+local function now()
+	return workspace:GetServerTimeNow()
+end
+
+-- ---------- golden event ----------
+local goldenEnds = 0
+
+function Progression.orbMultiplier()
+	return if now() < goldenEnds then Config.GoldenEvent.OrbMultiplier else 1
+end
+
+function Progression.startGoldenEvent()
+	goldenEnds = now() + Config.GoldenEvent.Duration
+	ReplicatedStorage:SetAttribute("GoldenEndsAt", goldenEnds)
+end
+
+-- ---------- hatch announcements ----------
+function Progression.announce(player, tier, plotIndex, mutation)
+	local rare = Config.Mutations[mutation]
+	if tier < Config.Announce.MinTier and not (rare and rare.Announce) then
+		return
+	end
+	-- wait for the hatch animation so the banner doesn't spoil it
+	local name = player.DisplayName
+	task.delay(Config.HatchSeconds, hooks.broadcast, "Announce", 0, name, tier, plotIndex, nil, mutation)
+end
+
+-- ---------- duck index ----------
+-- Records every tier the player owns; returns the list as "1,2,5"
+function Progression.discover(data)
+	for _, duck in data.ducks do
+		local tier = Config.DuckTier(duck)
+		if not table.find(data.discovered, tier) then
+			table.insert(data.discovered, tier)
+		end
+		local mutation = Config.DuckMutation(duck)
+		local found = tier + 10 * mutation
+		if mutation > 0 and not table.find(data.mutations, found) then
+			table.insert(data.mutations, found)
+		end
+	end
+	return table.concat(data.discovered, ",")
+end
+
+-- ---------- playtime gifts (per visit) ----------
+function Progression.startVisit(player, session)
+	session.joinedAt = now()
+	session.gifts = {}
+	player:SetAttribute("JoinedAt", session.joinedAt)
+	player:SetAttribute("GiftsClaimed", "")
+end
+
+function Progression.claimGift(player, index)
+	local session = hooks.getSession(player)
+	local gift = type(index) == "number" and Config.Gifts[index]
+	if not session or not gift or session.gifts[index] then
+		return
+	end
+	local function refuse(message)
+		hooks.feedback(player, "Error", 0, message, "Gifts")
+	end
+	if now() - session.joinedAt < gift.Minutes * 60 then
+		return refuse("That gift isn't ready yet")
+	end
+	local data = session.data
+	if gift.Tier and #data.ducks >= Config.MaxDucks(data) then
+		return refuse("Make room on your plot first")
+	end
+	session.gifts[index] = true
+	local message
+	if gift.Coins then
+		data.coins += gift.Coins
+		message = "Gift: +" .. gift.Coins .. " coins"
+	elseif gift.LuckSeconds then
+		data.luckSeconds += gift.LuckSeconds
+		message = "Gift: 2x luck for " .. gift.LuckSeconds // 60 .. " minutes"
+	else
+		table.insert(data.ducks, gift.Tier)
+		hooks.spawnDuck(session, #data.ducks, gift.Tier)
+		message = "Gift: a free " .. Config.Tiers[gift.Tier].Name .. " duck"
+	end
+	local claimed = {}
+	for claimedIndex in session.gifts do
+		table.insert(claimed, claimedIndex)
+	end
+	player:SetAttribute("GiftsClaimed", table.concat(claimed, ","))
+	hooks.publish(player)
+	hooks.feedback(player, "Gift", gift.Coins or 0, message)
+end
+
+-- ---------- aura skins ----------
+local lastSkin = setmetatable({}, { __mode = "k" })
+
+-- Buys the skin if it isn't owned, otherwise puts it on or takes it off
+function Progression.useSkin(player, key)
+	local session = hooks.getSession(player)
+	local skin = type(key) == "string" and Config.Skins[key]
+	if not session or not skin or os.clock() - (lastSkin[player] or 0) < Config.SkinCooldown then
+		return
+	end
+	lastSkin[player] = os.clock()
+	local data = session.data
+	local message
+	if not table.find(data.skins, key) then
+		if data.coins < skin.Price then
+			hooks.feedback(player, "Error", 0, "Need " .. (skin.Price - data.coins) .. " more coins", "Shop")
+			return
+		end
+		data.coins -= skin.Price
+		table.insert(data.skins, key)
+		data.skin = key
+		message = skin.Name .. " unlocked!"
+	elseif data.skin == key then
+		data.skin = ""
+		message = skin.Name .. " taken off"
+	else
+		data.skin = key
+		message = skin.Name .. " equipped"
+	end
+	hooks.respawnDucks(session)
+	hooks.publish(player)
+	hooks.feedback(player, "Skin", 0, message)
+end
+
+-- ---------- rebirth perks ----------
+function Progression.tokens(data)
+	local tokens = data.rebirths * Config.TokensPerRebirth
+	for key, level in data.perks do
+		tokens -= level * Config.Perks[key].Cost
+	end
+	return math.max(0, tokens)
+end
+
+function Progression.applySpeed(player)
+	local session = hooks.getSession(player)
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if session and humanoid then
+		humanoid.WalkSpeed = Config.WalkSpeed(session.data.rebirths, session.data.perks.Speed or 0)
+	end
+end
+
+function Progression.buyPerk(player, key)
+	local session = hooks.getSession(player)
+	local perk = type(key) == "string" and Config.Perks[key]
+	if not session or not perk then
+		return
+	end
+	local data = session.data
+	local level = data.perks[key] or 0
+	if level >= perk.MaxLevel then
+		hooks.feedback(player, "Error", 0, perk.Name .. " is maxed out", "Rebirth")
+	elseif Progression.tokens(data) < perk.Cost then
+		hooks.feedback(player, "Error", 0, "Rebirth to earn a token", "Rebirth")
+	else
+		data.perks[key] = level + 1
+		Progression.applySpeed(player)
+		hooks.publish(player)
+		hooks.feedback(player, "Perk", 0, perk.Name .. " upgraded!")
+	end
+end
+
+-- ---------- leaderboards ----------
+local DataStoreService = game:GetService("DataStoreService")
+local written = {} -- last values sent to the all-time stores
+
+-- All-time scores (Creator Hub can show one of these in the player list)
+function Progression.recordScore(userId, data)
+	local scores = {
+		[Config.Leaderboard.GlobalCoinsStore] = math.floor(data.coins),
+		[Config.Leaderboard.GlobalRebirthsStore] = data.rebirths,
+	}
+	for name, value in scores do
+		local id = name .. userId
+		if written[id] ~= value then
+			local ok, problem = pcall(function()
+				DataStoreService:GetOrderedDataStore(name):SetAsync("User_" .. userId, value)
+			end)
+			if ok then
+				written[id] = value
+			else
+				warn("[Leaderboard] " .. tostring(problem))
+			end
+		end
+	end
+end
+
+local function updateBoards()
+	for _, field in { "Coins", "Rebirths" } do
+		local ranked = {}
+		for _, player in Players:GetPlayers() do
+			local session = hooks.getSession(player)
+			if session then
+				table.insert(ranked, { name = player.DisplayName, value = if field == "Coins" then session.data.coins else session.data.rebirths })
+			end
+		end
+		table.sort(ranked, function(a, b)
+			return a.value > b.value
+		end)
+		local gui = workspace.World.Boards[field].Screen.Gui
+		for row = 1, Config.Leaderboard.Rows do
+			local entry = ranked[row]
+			gui["Row" .. row].Text = if entry then row .. ".  " .. entry.name .. "  -  " .. math.floor(entry.value) else ""
+		end
+	end
+end
+
+-- ---------- island locks ----------
+function Progression.islandModel(island)
+	return workspace.World.Islands[island.Key]
+end
+
+-- The client opens the gate for players who qualify; this is the real check.
+function Progression.checkGate(player, session, root)
+	for _, island in Config.Islands do
+		if session.data.rebirths < island.Rebirths then
+			local gate = Progression.islandModel(island).Gate
+			-- how far past the gate you are, along the line from the hub to it
+			local out = gate.Position * Vector3.new(1, 0, 1)
+			if root.Position:Dot(out.Unit) > out.Magnitude + 1.5 then
+				local spawnPad = workspace.World.CentralHub.SpawnLocation
+				player.Character:PivotTo(spawnPad.CFrame + Vector3.new(0, 4, 0))
+				hooks.feedback(player, "Error", 0, island.Name .. " needs " .. island.Rebirths .. " rebirth(s)", "Rebirth")
+			end
+		end
+	end
+end
+
+function Progression.init(newHooks)
+	hooks = newHooks
+	ReplicatedStorage:SetAttribute("GoldenEndsAt", 0)
+	task.spawn(function()
+		while true do
+			updateBoards()
+			task.wait(Config.Leaderboard.Refresh)
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(Config.GoldenEvent.Every)
+			Progression.startGoldenEvent()
+		end
+	end)
+end
+
+return Progression

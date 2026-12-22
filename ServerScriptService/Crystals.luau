@@ -1,0 +1,107 @@
+-- Glowing crystals on the locked islands. Walking up to one bursts it into bonus
+-- orbs that only that player can collect. Settings are in GameConfig.Crystals.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Debris = game:GetService("Debris")
+local Config = require(ReplicatedStorage.GameConfig)
+
+local Crystals = {}
+local random = Random.new()
+local nodes = {} -- { island, position, model }
+local orbFolder
+
+local function crystalPart(model, size, cframe, color)
+	local part = Instance.new("Part")
+	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+	part.Material = Enum.Material.Neon
+	part.Transparency = 0.15
+	part.Color = color
+	part.Size = size
+	part.CFrame = cframe
+	part.Parent = model
+	return part
+end
+
+function Crystals.build()
+	local settings = Config.Crystals
+	local world = workspace.World
+	orbFolder = Instance.new("Folder")
+	orbFolder.Name = "CrystalOrbs"
+	orbFolder.Parent = world
+	local folder = Instance.new("Folder")
+	folder.Name = "Crystals"
+	folder.Parent = world
+	for index, island in Config.Islands do
+		local ground = world.Islands[island.Key].Ground
+		local top = ground.Position.Y + ground.Size.X / 2 -- a cylinder lying on its side
+		local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
+		-- spread either side of the egg, leaving the bridge side and the back clear
+		local angles = { 55, -55, 110, -110 }
+		for i = 1, settings.PerIsland do
+			local direction = CFrame.Angles(0, math.rad(angles[(i - 1) % #angles + 1]), 0) * outward
+			local position = Vector3.new(ground.Position.X, top, ground.Position.Z) + direction * settings.Distance
+			local model = Instance.new("Model")
+			model.Name = island.Key .. "Crystal" .. i
+			local main = crystalPart(model, Vector3.new(1.4, 3.6, 1.4), CFrame.new(position + Vector3.new(0, 1.8, 0)) * CFrame.Angles(0, math.rad(45), 0), island.Color)
+			main.Name = "Main"
+			for _, side in { -1, 1 } do
+				crystalPart(model, Vector3.new(0.8, 2.2, 0.8), CFrame.new(position + Vector3.new(side * 1.1, 1, side * 0.4)) * CFrame.Angles(0, 0, -side * 0.45), island.Color:Lerp(Color3.new(1, 1, 1), 0.35))
+			end
+			local light = Instance.new("PointLight")
+			light.Color, light.Range, light.Brightness = island.Color, 10, 1.5
+			light.Parent = main
+			model.PrimaryPart = main
+			model:SetAttribute("Node", #nodes + 1)
+			model.Parent = folder
+			table.insert(nodes, { island = index, position = position, model = model })
+		end
+	end
+end
+
+-- Called every server tick for each player
+function Crystals.update(player, session, root, golden)
+	local settings = Config.Crystals
+	session.crystals = session.crystals or {}
+	for number, node in nodes do
+		local island = Config.Islands[node.island]
+		if session.data.rebirths >= island.Rebirths
+			and os.clock() >= (session.crystals[number] or 0)
+			and (root.Position - node.position).Magnitude <= settings.TriggerRadius
+		then
+			session.crystals[number] = os.clock() + settings.Cooldown
+			for _ = 1, settings.Orbs do
+				local angle = random:NextNumber(0, math.pi * 2)
+				local reach = random:NextNumber(1.5, settings.Scatter)
+				local orb = Instance.new("Part")
+				orb.Name = "Orb"
+				orb.Shape = Enum.PartType.Ball
+				orb.Size = Vector3.one * Config.Orbs.Size
+				orb.Material = Enum.Material.Neon
+				orb.Color = island.Color
+				orb.Anchored, orb.CanCollide, orb.CanTouch, orb.CanQuery, orb.CastShadow = true, false, false, false, false
+				orb.CollisionGroup = Config.Collision.Orbs
+				orb.Position = node.position + Vector3.new(math.cos(angle) * reach, Config.Orbs.Size / 2, math.sin(angle) * reach)
+				orb:SetAttribute("Value", island.CrystalValue * golden)
+				orb:SetAttribute("Owner", player.UserId)
+				orb:SetAttribute("ReadyAt", os.clock() + settings.PickupDelay)
+				orb:SetAttribute("From", node.position + Vector3.new(0, 2.5, 0))
+				orb.Parent = orbFolder
+				Debris:AddItem(orb, settings.Lifetime)
+			end
+			return number
+		end
+	end
+	return nil
+end
+
+-- This player's crystal orbs within reach
+function Crystals.orbsFor(player)
+	local mine = {}
+	for _, orb in orbFolder:GetChildren() do
+		if orb:GetAttribute("Owner") == player.UserId and os.clock() >= orb:GetAttribute("ReadyAt") then
+			table.insert(mine, orb)
+		end
+	end
+	return mine
+end
+
+return Crystals

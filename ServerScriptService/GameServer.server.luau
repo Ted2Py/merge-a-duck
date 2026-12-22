@@ -1,0 +1,1028 @@
+-- Core loop: plots, ducks, orbs, selling, eggs, rebirth, saving.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Config = require(ReplicatedStorage.GameConfig)
+local PlayerData = require(ServerScriptService.PlayerData)
+local DuckBuilder = require(ReplicatedStorage.DuckBuilder)
+local Shop = require(ServerScriptService.Shop)
+local Progression = require(ServerScriptService.Progression)
+local Rewards = require(ServerScriptService.Rewards)
+local Crystals = require(ServerScriptService.Crystals)
+local AnalyticsService = game:GetService("AnalyticsService")
+
+local world = workspace:WaitForChild("World")
+local hub = world.CentralHub
+local sellPad = hub.SellRing.SellPad
+local egg = hub.EggPedestal.PlaceholderEgg
+local SELL_RADIUS = sellPad.Size.Y / 2 -- cylinder lying flat: Y is its diameter
+
+local remotes = ReplicatedStorage:FindFirstChild("Remotes") or Instance.new("Folder")
+remotes.Name = "Remotes"
+remotes.Parent = ReplicatedStorage
+local function remote(name)
+	local event = remotes:FindFirstChild(name) or Instance.new("RemoteEvent")
+	event.Name = name
+	event.Parent = remotes
+	return event
+end
+local actionRemote = remote("Action")
+local feedbackRemote = remote("Feedback")
+
+-- ducks, coin orbs and players never push each other
+local PhysicsService = game:GetService("PhysicsService")
+local groups = Config.Collision
+for _, name in groups do
+	PhysicsService:RegisterCollisionGroup(name)
+end
+PhysicsService:CollisionGroupSetCollidable(groups.Ducks, groups.Orbs, false)
+PhysicsService:CollisionGroupSetCollidable(groups.Ducks, groups.Players, false)
+PhysicsService:CollisionGroupSetCollidable(groups.Orbs, groups.Players, false)
+
+local random = Random.new()
+local sessions = {} -- [player] = session
+local plotOwners = {} -- [index] = player
+local plotCount = #world.Plots:GetChildren()
+
+-- Grid slots on a plot floor, centre first
+local slots = {}
+do
+	local columns = Config.Ducks.GridColumns
+	local middle = (columns - 1) / 2
+	for row = 0, math.ceil(Config.Ducks.MaxPerPlot / columns) - 1 do
+		for column = 0, columns - 1 do
+			table.insert(slots, Vector2.new(column - middle, row - middle) * Config.Ducks.GridSpacing)
+		end
+	end
+	table.sort(slots, function(a, b)
+		return a.Magnitude < b.Magnitude
+	end)
+	-- spots for the +1 slot perk, in the gaps between the grid
+	for _, gap in { Vector2.new(0.5, 0.5), Vector2.new(-0.5, -0.5), Vector2.new(-0.5, 0.5), Vector2.new(0.5, -0.5), Vector2.new(1.5, 0.5) } do
+		table.insert(slots, gap * Config.Ducks.GridSpacing)
+	end
+end
+
+local function plotModel(index)
+	return world.Plots["Plot" .. index]
+end
+
+local function folderIn(parent, name)
+	local folder = parent:FindFirstChild(name) or Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = parent
+	return folder
+end
+
+local function setSign(index, text)
+	plotModel(index).PlotSign.SurfaceGui.TextLabel.Text = text
+end
+
+-- A finished duck model standing on `spot` (height = floorTop), facing `rotation`
+local function buildDuck(session, duck, spot, floorTop, rotation, scale)
+	local tier, origin = Config.DuckTier(duck), Config.DuckOrigin(duck)
+	local mutation = Config.DuckMutation(duck)
+	local top = floorTop
+
+	local model = DuckBuilder.create(tier)
+	model.Name = Config.Tiers[tier].Name .. "Duck"
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanTouch = false
+		end
+	end
+	local _, size = model:GetBoundingBox()
+	model:ScaleTo(model:GetScale() * Config.Ducks.Height * Config.Tiers[tier].Scale * scale / size.Y)
+
+	-- face the island centre, then rest the bounding box exactly on the floor
+	model:PivotTo(CFrame.new(spot) * rotation)
+	local box, boxSize = model:GetBoundingBox()
+	model:PivotTo(model:GetPivot() + (Vector3.new(spot.X, top + boxSize.Y / 2, spot.Z) - box.Position))
+
+	DuckBuilder.decorate(model, tier, top, false, origin)
+	if origin > 0 then
+		DuckBuilder.markOrigin(model, origin)
+	end
+	if mutation > 0 then
+		DuckBuilder.mutate(model, mutation, tier, top)
+	end
+	DuckBuilder.applySkin(model, session.data.skin, top)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CollisionGroup = Config.Collision.Ducks
+		end
+	end
+	-- clients bob the duck around this fixed spot, so it can never drift away
+	-- measured from the body alone, so wings and rings do not shift the pivot
+	local body = model:FindFirstChildWhichIsA("MeshPart") or model.PrimaryPart
+	model:SetAttribute("Home", model:GetPivot())
+	model:SetAttribute("Foot", body.Position - Vector3.new(0, body.Size.Y / 2, 0))
+	model:SetAttribute("Phase", random:NextNumber(0, 6))
+	return model
+end
+
+local function spawnDuck(session, slot, duck)
+	local tier, origin, mutation = Config.DuckTier(duck), Config.DuckOrigin(duck), Config.DuckMutation(duck)
+	local plot = plotModel(session.plot)
+	local floor = plot.Floor
+	local offset = slots[slot]
+	local spot = floor.CFrame:PointToWorldSpace(Vector3.new(offset.X, floor.Size.Y / 2, offset.Y))
+	local model = buildDuck(session, duck, spot, floor.Position.Y + floor.Size.Y / 2, floor.CFrame.Rotation, 1)
+	model:SetAttribute("Slot", slot)
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model.Parent = folderIn(plot, "Ducks")
+
+	table.insert(session.ducks, {
+		slot = slot,
+		tier = tier,
+		origin = origin,
+		mutation = mutation,
+		position = spot,
+		nextDrop = os.clock() + Config.Tiers[tier].DropInterval,
+	})
+	return model
+end
+
+-- Lowest rarity the player owns enough of to merge, or 0
+local function mergeableTier(data)
+	local counts = {}
+	for _, duck in data.ducks do
+		local tier = Config.DuckTier(duck)
+		counts[tier] = (counts[tier] or 0) + 1
+	end
+	for tier = 1, #Config.Tiers - 1 do
+		if (counts[tier] or 0) >= Config.Merge.Required then
+			return tier
+		end
+	end
+	return 0
+end
+
+local function clearPlot(index)
+	local plot = plotModel(index)
+	folderIn(plot, "Ducks"):ClearAllChildren()
+	folderIn(plot, "Orbs"):ClearAllChildren()
+end
+
+-- rebuild every duck on the plot (after a merge or a skin change)
+local function respawnDucks(session)
+	folderIn(plotModel(session.plot), "Ducks"):ClearAllChildren()
+	session.ducks = {}
+	local newest
+	for slot, owned in session.data.ducks do
+		if slot <= #slots then
+			newest = spawnDuck(session, slot, owned)
+		end
+	end
+	return newest
+end
+
+-- Melt the oldest orbs into one bigger orb worth their total: 5 plain make a
+-- Silver, 2 Silvers make a Gold. Returns false when nothing can be melted.
+local function compactOrbs(orbs)
+	local silver, gold = Config.Orbs.Silver, Config.Orbs.Gold
+	local plain, silvers = {}, {}
+	for _, orb in orbs:GetChildren() do
+		local count = orb:GetAttribute("Count")
+		if count < silver.Holds then
+			table.insert(plain, orb)
+		elseif count < gold.Holds then
+			table.insert(silvers, orb)
+		end
+	end
+	local group, look, size = plain, silver, silver.Holds
+	if #plain < silver.Holds then
+		group, look, size = silvers, gold, math.ceil(gold.Holds / silver.Holds)
+		if #silvers < size then
+			return false
+		end
+	end
+	local keep = group[1]
+	local value, count = keep:GetAttribute("Value"), keep:GetAttribute("Count")
+	for index = 2, size do
+		value += group[index]:GetAttribute("Value")
+		count += group[index]:GetAttribute("Count")
+		group[index]:Destroy()
+	end
+	local floorY = keep.Position.Y - keep.Size.Y / 2
+	keep.Size = Vector3.one * look.Size
+	keep.Position = Vector3.new(keep.Position.X, floorY + look.Size / 2, keep.Position.Z)
+	keep.Color = look.Color
+	keep:SetAttribute("Value", value)
+	keep:SetAttribute("Count", count)
+	local light = keep:FindFirstChildOfClass("PointLight") or Instance.new("PointLight")
+	light.Color = look.Color
+	light.Range = look.LightRange
+	light.Parent = keep
+	return true
+end
+
+local function dropOrb(session, duck)
+	local plot = plotModel(session.plot)
+	local orbs = folderIn(plot, "Orbs")
+	if #orbs:GetChildren() >= Config.Orbs.MaxPerPlot and not compactOrbs(orbs) then
+		return -- the pile is full of Gold orbs: go and collect them
+	end
+	local floor = plot.Floor
+	local scatter = Config.Orbs.Scatter
+	local half = floor.Size.X / 2 - Config.Orbs.Size
+	local localSpot = floor.CFrame:PointToObjectSpace(duck.position)
+	local x = math.clamp(localSpot.X + random:NextNumber(-scatter, scatter), -half, half)
+	local z = math.clamp(localSpot.Z + random:NextNumber(-scatter, scatter), -half, half)
+
+	local info = Config.Tiers[duck.tier]
+	local orb = Instance.new("Part")
+	orb.Name = "Orb"
+	orb.Shape = Enum.PartType.Ball
+	orb.Size = Vector3.one * Config.Orbs.Size
+	orb.Material = Enum.Material.Neon
+	orb.Color = if duck.tier == Config.StarterDuckTier then Color3.fromRGB(255, 200, 40) else info.Color
+	orb.Anchored = true
+	orb.CanCollide = false
+	orb.CanTouch = false
+	orb.CanQuery = false
+	orb.CastShadow = false
+	orb.CollisionGroup = Config.Collision.Orbs
+	orb:SetAttribute("Count", 1)
+	orb:SetAttribute("Slot", duck.slot) -- which duck laid it, for the hop and quack
+	orb.Position = floor.CFrame:PointToWorldSpace(Vector3.new(x, floor.Size.Y / 2 + Config.Orbs.Size / 2, z))
+	local island = Config.Islands[duck.origin]
+	local mutated = Config.Mutations[duck.mutation]
+	if mutated then
+		orb.Color = mutated.Color
+	end
+	local golden = Progression.orbMultiplier()
+	if golden > 1 then
+		orb.Color = Color3.fromRGB(255, 215, 40)
+		orb.Size *= 1.3
+	end
+	orb:SetAttribute("Value", Config.BaseSellValue * info.Multiplier * (if island then island.CoinMultiplier else 1) * golden * (if mutated then mutated.Multiplier else 1))
+	orb.Parent = orbs
+end
+
+-- The follower is the player's most valuable duck
+local function bestDuck(data)
+	local best, score = nil, -1
+	for _, duck in data.ducks do
+		local mutated = Config.Mutations[Config.DuckMutation(duck)]
+		local island = Config.Islands[Config.DuckOrigin(duck)]
+		local value = Config.Tiers[Config.DuckTier(duck)].Multiplier
+			* (if mutated then mutated.Multiplier else 1) * (if island then island.CoinMultiplier else 1)
+		if value > score then
+			best, score = duck, value
+		end
+	end
+	return best
+end
+
+local followers = workspace.World:FindFirstChild("Followers") or Instance.new("Folder")
+followers.Name = "Followers"
+followers.Parent = workspace.World
+
+-- Only rebuilds when the duck or its skin changed; clients do the walking
+local function refreshFollower(player, session)
+	local data = session.data
+	local duck = data.follow and bestDuck(data)
+	local key = if duck then duck .. "|" .. data.skin else ""
+	if key == session.followerKey then
+		return
+	end
+	session.followerKey = key
+	if session.follower then
+		session.follower:Destroy()
+		session.follower = nil
+	end
+	if not duck then
+		return
+	end
+	local spot = workspace.World.CentralHub.SpawnLocation.Position
+	local model = buildDuck(session, duck, spot, spot.Y, CFrame.identity, Config.Follower.Scale)
+	model.Name = "Follower" .. player.UserId
+	model:SetAttribute("Owner", player.UserId)
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- it moves only on clients
+	model.Parent = followers
+	session.follower = model
+end
+
+local function refreshBadge(player)
+	local session = sessions[player]
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	if not session or not head then
+		return
+	end
+	local old = head:FindFirstChild("RebirthBadge")
+	if old then
+		old:Destroy()
+	end
+	local rebirths, look = session.data.rebirths, nil
+	for _, badge in Config.RebirthBonus.Badges do
+		if rebirths >= badge.Rebirths then
+			look = badge
+		end
+	end
+	if not look then
+		return
+	end
+	local board = Instance.new("BillboardGui")
+	board.Name = "RebirthBadge"
+	board.Size = UDim2.fromScale(3, 1.8)
+	board.StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0)
+	board.MaxDistance = 100
+	local function block(x, y, w, h, turn)
+		local frame = Instance.new("Frame")
+		frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		frame.Position = UDim2.fromScale(x, y)
+		frame.Size = UDim2.fromScale(w, h)
+		frame.Rotation = turn
+		frame.BackgroundColor3 = look.Color
+		frame.BorderSizePixel = 0
+		frame.Parent = board
+	end
+	-- a little crown: band plus three points
+	block(0.5, 0.4, 0.36, 0.11, 0)
+	for _, x in { 0.36, 0.5, 0.64 } do
+		block(x, if x == 0.5 then 0.2 else 0.25, 0.09, 0.15, 45)
+		block(x, 0.31, 0.07, 0.11, 0)
+	end
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromScale(0, 0.48)
+	label.Size = UDim2.fromScale(1, 0.52)
+	label.TextScaled = true
+	label.Font = Enum.Font.FredokaOne
+	label.Text = "[R" .. rebirths .. "]"
+	label.TextColor3 = look.Color
+	label.TextStrokeTransparency = 0
+	label.Parent = board
+	board.Parent = head
+end
+
+local function publish(player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	local data = session.data
+	player:SetAttribute("Coins", data.coins)
+	player:SetAttribute("Carried", session.carried)
+	player:SetAttribute("Rebirths", data.rebirths)
+	player:SetAttribute("DuckCount", #data.ducks)
+	player:SetAttribute("EggCost", Config.EggCost(data.eggsBought))
+	player:SetAttribute("RebirthCost", Config.RebirthCost(data.rebirths))
+	player:SetAttribute("PlotIndex", session.plot)
+	player:SetAttribute("MergeTier", mergeableTier(data))
+	player:SetAttribute("LuckSeconds", math.ceil(data.luckSeconds))
+	player:SetAttribute("Discovered", Progression.discover(data))
+	player:SetAttribute("Mutations", table.concat(data.mutations, ","))
+	local counts = table.create(#Config.Tiers, 0)
+	for _, duck in data.ducks do
+		counts[Config.DuckTier(duck)] += 1
+	end
+	player:SetAttribute("DuckCounts", table.concat(counts, ","))
+	player:SetAttribute("Skins", table.concat(data.skins, ","))
+	player:SetAttribute("Skin", data.skin)
+	player:SetAttribute("Tokens", Progression.tokens(data))
+	player:SetAttribute("PerkSpeed", data.perks.Speed or 0)
+	player:SetAttribute("PerkSlot", data.perks.Slot or 0)
+	player:SetAttribute("MaxDucks", Config.MaxDucks(data))
+	Rewards.publish(player, session)
+	player:SetAttribute("Follow", data.follow)
+	player:SetAttribute("Multi", math.min(session.multi or 1, Config.MaxHatch(data.rebirths)))
+	refreshFollower(player, session)
+	for _, island in Config.Islands do
+		player:SetAttribute(island.Key .. "EggCost", Config.IslandEggCost(island, data.islandEggs[island.Key] or 0))
+	end
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		stats.Coins.Value = data.coins
+		stats.Rebirths.Value = data.rebirths
+	end
+end
+
+local function rollTier(lucky, weights, rebirths)
+	local roll = random:NextNumber() * 100
+	for index, percent in Config.EggOdds(lucky, weights, rebirths) do
+		roll -= percent
+		if roll <= 0 then
+			return index
+		end
+	end
+	return 1
+end
+
+local function rollMutation(boost)
+	local roll = random:NextNumber() * 100
+	local odds = Config.MutationOdds(boost)
+	for index = #odds, 1, -1 do -- rarest first
+		roll -= odds[index]
+		if roll < 0 then
+			return index
+		end
+	end
+	return 0
+end
+
+local function buyEgg(player, originIndex)
+	local island = originIndex and Config.Islands[originIndex]
+	local session = sessions[player]
+	if not session or os.clock() - session.lastBuy < Config.Egg.BuyCooldown then
+		return
+	end
+	session.lastBuy = os.clock()
+	local data = session.data
+	if island and data.rebirths < island.Rebirths then
+		feedbackRemote:FireClient(player, "Error", 0, island.EggName .. " needs " .. island.Rebirths .. " rebirth(s)", "BuyEgg")
+		return
+	end
+
+	-- multi-hatch: stop early when the coins or the room run out
+	local hatched = {}
+	local problem
+	for _ = 1, math.min(session.multi or 1, Config.MaxHatch(data.rebirths)) do
+		local bought = if island then data.islandEggs[island.Key] or 0 else data.eggsBought
+		local cost = if island then Config.IslandEggCost(island, bought) else Config.EggCost(bought)
+		-- with few slots a full plot can have nothing to merge, so then allow one more
+		if #data.ducks >= Config.MaxDucks(data) and (mergeableTier(data) > 0 or #data.ducks >= #slots) then
+			problem = "Your plot is full - merge or rebirth"
+			break
+		end
+		if data.coins < cost then
+			problem = "Need " .. (cost - data.coins) .. " more coins"
+			break
+		end
+		data.coins -= cost
+		if island then
+			data.islandEggs[island.Key] = bought + 1
+		else
+			data.eggsBought += 1
+		end
+		local tier = rollTier(data.luckSeconds > 0, island and island.Odds, data.rebirths)
+		local mutation = rollMutation(island and island.MutationBoost)
+		local duck = Config.MakeDuck(tier, if island then originIndex else 0, mutation)
+		table.insert(data.ducks, duck)
+		local model = spawnDuck(session, #data.ducks, duck)
+		table.insert(hatched, { cost = cost, tier = tier, mutation = mutation, model = model })
+		Rewards.progress(player, "Hatch", 1)
+		if island then
+			Rewards.progress(player, "Hatch" .. island.Key, 1)
+		end
+		if mutation > 0 then
+			Rewards.progress(player, "Mutation", 1)
+		end
+	end
+	if #hatched == 0 then
+		feedbackRemote:FireClient(player, "Error", 0, problem, "BuyEgg")
+		return
+	end
+	publish(player)
+	-- rarest last, so its message is the one left on screen
+	table.sort(hatched, function(a, b)
+		return a.tier * 10 + a.mutation < b.tier * 10 + b.mutation
+	end)
+	for _, egg in hatched do
+		feedbackRemote:FireClient(player, "Hatch", egg.cost, Config.DuckName(egg.tier, egg.mutation), egg.tier, egg.model, originIndex, egg.mutation)
+		Progression.announce(player, egg.tier, session.plot, egg.mutation)
+	end
+end
+
+-- fast travel: 0 is the spawn, otherwise an unlocked island
+local function travel(player, index)
+	local session = sessions[player]
+	local unlocks = Config.Unlocks
+	if not session or session.data.rebirths < unlocks.FastTravel or os.clock() - (session.lastTravel or 0) < unlocks.TravelCooldown then
+		return
+	end
+	local island = Config.Islands[index]
+	if index ~= 0 and (not island or session.data.rebirths < island.Rebirths) then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local world = workspace.World
+	if not root then
+		return
+	end
+	session.lastTravel = os.clock()
+	local hub = world.CentralHub
+	local target, facing
+	if island then
+		local ground = Progression.islandModel(island).Ground
+		local toHub = Vector3.new(-ground.Position.X, 0, -ground.Position.Z).Unit
+		local top = Progression.islandModel(island).IslandEgg.Position.Y - 2
+		target = Vector3.new(ground.Position.X, top, ground.Position.Z) + toHub * unlocks.ArriveDistance
+		facing = Vector3.new(ground.Position.X, top, ground.Position.Z)
+	else
+		target = hub.SpawnLocation.Position + Vector3.new(0, 4, 0)
+		facing = target - Vector3.zAxis
+	end
+	pcall(player.RequestStreamAroundAsync, player, target) -- yields while the area streams in
+	if player.Character == character and root.Parent then
+		character:PivotTo(CFrame.lookAt(target, facing))
+		feedbackRemote:FireClient(player, "Travel", 0, if island then island.Name else "Spawn")
+	end
+end
+
+local function rebirth(player)
+	local session = sessions[player]
+	if not session or os.clock() - session.lastRebirth < Config.Rebirth.Cooldown then
+		return
+	end
+	session.lastRebirth = os.clock()
+	local data = session.data
+	local cost = Config.RebirthCost(data.rebirths)
+	if data.coins < cost then
+		feedbackRemote:FireClient(player, "Error", 0, "Rebirth needs " .. (cost - data.coins) .. " more coins", "Rebirth")
+		return
+	end
+	data.rebirths += 1
+	data.coins = Config.StartingCoins
+	data.eggsBought = 0
+	data.islandEggs = {}
+	data.ducks = { Config.StarterDuckTier } -- a rebirth always leaves one starter duck
+	session.carried = 0
+	session.carriedValue = 0
+	session.ducks = {}
+	clearPlot(session.plot)
+	spawnDuck(session, 1, Config.StarterDuckTier)
+	Rewards.progress(player, "Rebirth", 1)
+	publish(player)
+	Progression.applySpeed(player)
+	refreshBadge(player)
+	feedbackRemote:FireClient(player, "Rebirth", Config.RebirthMultiplier(data.rebirths))
+end
+
+-- Turns 3 ducks of one tier into 1 of the next. Plain ducks are used before
+-- mutated ones, and the new duck keeps the best mutation of the three.
+local function mergeOnce(data, tier)
+	local matching = {}
+	for index, duck in data.ducks do
+		if Config.DuckTier(duck) == tier then
+			table.insert(matching, index)
+		end
+	end
+	table.sort(matching, function(a, b)
+		return data.ducks[a] < data.ducks[b] -- mutation is the highest digit
+	end)
+	local used = { table.unpack(matching, 1, Config.Merge.Required) }
+	local origin, mutation = math.huge, 0
+	for _, index in used do
+		origin = math.min(origin, Config.DuckOrigin(data.ducks[index]))
+		mutation = math.max(mutation, Config.DuckMutation(data.ducks[index]))
+	end
+	table.sort(used, function(a, b)
+		return a > b
+	end)
+	for _, index in used do
+		table.remove(data.ducks, index)
+	end
+	table.insert(data.ducks, Config.MakeDuck(tier + 1, origin, mutation))
+	return tier + 1, mutation
+end
+
+local function merge(player, everything)
+	local session = sessions[player]
+	-- Nothing below yields, so one request finishes before the next starts;
+	-- the cooldown stops a double tap from merging twice.
+	if not session or os.clock() - session.lastMerge < Config.Merge.Cooldown then
+		return
+	end
+	session.lastMerge = os.clock()
+	local data = session.data
+	local tier = mergeableTier(data)
+	if tier == 0 then
+		feedbackRemote:FireClient(player, "Error", 0, "You need " .. Config.Merge.Required .. " ducks of one rarity", "Merge")
+		return
+	end
+	local made, newTier, mutation = 0, 0, 0
+	repeat
+		newTier, mutation = mergeOnce(data, tier)
+		made += 1
+		tier = mergeableTier(data)
+	until not everything or tier == 0
+	local newest = respawnDucks(session)
+	Rewards.progress(player, "Merge", made)
+	publish(player)
+	feedbackRemote:FireClient(player, "Merge", made, Config.DuckName(newTier, mutation), newTier, newest)
+end
+
+local function redeem(player, text)
+	local session = sessions[player]
+	if not session or type(text) ~= "string" or #text > Config.CodeMaxLength then
+		return
+	end
+	if os.clock() - session.lastCode < Config.CodeCooldown then
+		return
+	end
+	session.lastCode = os.clock()
+	local function refuse(message)
+		feedbackRemote:FireClient(player, "Error", 0, message, "Codes")
+	end
+	local code = string.upper((string.gsub(text, "%s", "")))
+	local reward = Config.Codes[code]
+	local data = session.data
+	if not reward then
+		return refuse("That code doesn't exist")
+	elseif not session.canSave then
+		return refuse("Your save didn't load - try again after rejoining")
+	elseif data.codes[code] then
+		return refuse("You already used that code")
+	elseif #data.ducks >= Config.MaxDucks(data) then
+		return refuse("Make room on your plot first")
+	end
+	local first = data.firstCode == ""
+	data.codes[code] = os.time()
+	if first then
+		data.firstCode = code -- the video that brought this player in
+	end
+	data.coins += reward.Coins
+	table.insert(data.ducks, reward.Tier)
+	spawnDuck(session, #data.ducks, reward.Tier)
+	publish(player)
+	feedbackRemote:FireClient(player, "Code", reward.Coins, Config.Tiers[reward.Tier].Name, reward.Tier)
+
+	task.spawn(function()
+		PlayerData.save(player.UserId, data)
+		PlayerData.countCode(code, first)
+	end)
+	local ok, problem = pcall(function()
+		AnalyticsService:LogCustomEvent(player, "CodeRedeemed", 1, {
+			[Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = code,
+			[Enum.AnalyticsCustomFieldKeys.CustomField02.Name] = if first then "First code" else "Later code",
+		})
+	end)
+	if not ok then
+		warn("[Codes] analytics: " .. tostring(problem))
+	end
+end
+
+actionRemote.OnServerEvent:Connect(function(player, action, argument)
+	if action == "Merge" then
+		merge(player)
+	elseif action == "MergeAll" then
+		merge(player, true)
+	elseif action == "Follow" then
+		local session = sessions[player]
+		if session and os.clock() - (session.lastFollow or 0) >= Config.ShopCooldown then
+			session.lastFollow = os.clock()
+			session.data.follow = not session.data.follow
+			publish(player)
+		end
+	elseif action == "ShopBuy" then
+		Shop.prompt(player, argument)
+	elseif action == "Redeem" then
+		redeem(player, argument)
+	elseif action == "Skin" then
+		Progression.useSkin(player, argument)
+	elseif action == "Perk" then
+		Progression.buyPerk(player, argument)
+	elseif action == "ClaimQuest" then
+		Rewards.claimQuest(player, argument)
+	elseif action == "ClaimDaily" then
+		Rewards.claimDaily(player)
+	elseif action == "ClaimGift" then
+		Progression.claimGift(player, argument)
+	elseif action == "BuyEgg" then
+		-- the island index comes from the client; buyEgg checks it is unlocked
+		buyEgg(player, if type(argument) == "number" and Config.Islands[argument] then argument else nil)
+	elseif action == "Rebirth" then
+		rebirth(player)
+	elseif action == "Travel" then
+		if type(argument) == "number" then
+			travel(player, argument)
+		end
+	elseif action == "Multi" then
+		-- cycle 1, 2, 3 up to what the rebirths allow
+		local session = sessions[player]
+		if session and os.clock() - (session.lastMulti or 0) >= Config.ShopCooldown then
+			session.lastMulti = os.clock()
+			local most = Config.MaxHatch(session.data.rebirths)
+			session.multi = (session.multi or 1) % most + 1
+			publish(player)
+		end
+	end
+end)
+
+local prompt = egg:FindFirstChild("BuyPrompt") or Instance.new("ProximityPrompt")
+prompt.Name = "BuyPrompt"
+prompt.ActionText = "Buy Egg"
+prompt.ObjectText = "Duck Egg"
+prompt.HoldDuration = 0
+prompt.RequiresLineOfSight = false
+prompt.MaxActivationDistance = Config.Egg.PromptDistance
+-- the button floats in front of the egg (on the side players arrive from), never inside it
+local function floatPrompt(promptObject, eggPart, toward)
+	local point = eggPart:FindFirstChild("PromptPoint") or Instance.new("Attachment")
+	point.Name = "PromptPoint"
+	point.Parent = eggPart
+	local flat = Vector3.new(toward.X - eggPart.Position.X, 0, toward.Z - eggPart.Position.Z)
+	local direction = if flat.Magnitude > 0.1 then flat.Unit else Vector3.zAxis
+	point.WorldPosition = eggPart.Position + direction * (math.max(eggPart.Size.X, eggPart.Size.Z) / 2 + Config.EggPrompt.Out) + Vector3.new(0, Config.EggPrompt.Up, 0)
+	promptObject.Parent = point
+end
+floatPrompt(prompt, egg, egg.Position + Vector3.zAxis * 20) -- the spawn side
+prompt.Triggered:Connect(function(player)
+	buyEgg(player)
+end)
+
+-- one egg on each island
+for index, island in Config.Islands do
+	local islandEgg = Progression.islandModel(island).IslandEgg
+	local islandPrompt = prompt:Clone()
+	islandPrompt.Name = "BuyPrompt"
+	islandPrompt.ObjectText = island.EggName
+	floatPrompt(islandPrompt, islandEgg, egg.Position) -- the bridge side
+	islandPrompt.Triggered:Connect(function(player)
+		buyEgg(player, index)
+	end)
+end
+
+local waiting = {} -- loaded players waiting for a free plot
+
+local function assignPlot(player, data, loaded)
+	for index = 1, plotCount do
+		if not plotOwners[index] then
+			plotOwners[index] = player
+			local session = {
+				plot = index,
+				data = data,
+				canSave = loaded,
+				carried = 0,
+				carriedValue = 0,
+				ducks = {},
+				lastBuy = 0,
+				lastSell = 0,
+				lastRebirth = 0,
+				lastMerge = 0,
+				lastCode = 0,
+			}
+			sessions[player] = session
+			Progression.startVisit(player, session)
+			clearPlot(index)
+			for slot, tier in data.ducks do
+				if slot <= #slots then
+					spawnDuck(session, slot, tier)
+				end
+			end
+			setSign(index, player.DisplayName)
+			publish(player)
+			Progression.applySpeed(player)
+			refreshBadge(player)
+			if not loaded then
+				feedbackRemote:FireClient(player, "Error", 0, "Couldn't load your save - this visit won't be saved")
+			end
+			return true
+		end
+	end
+	return false
+end
+
+Progression.init({
+	getSession = function(player)
+		return sessions[player]
+	end,
+	publish = publish,
+	spawnDuck = spawnDuck,
+	respawnDucks = respawnDucks,
+	feedback = function(player, ...)
+		feedbackRemote:FireClient(player, ...)
+	end,
+	broadcast = function(...)
+		feedbackRemote:FireAllClients(...)
+	end,
+})
+
+Rewards.init({
+	getSession = function(player)
+		return sessions[player]
+	end,
+	publish = publish,
+	spawnDuck = spawnDuck,
+	feedback = function(player, ...)
+		feedbackRemote:FireClient(player, ...)
+	end,
+})
+
+Shop.init({
+	getSession = function(player)
+		return sessions[player]
+	end,
+	publish = publish,
+	feedback = function(player, ...)
+		feedbackRemote:FireClient(player, ...)
+	end,
+})
+
+local function groupCharacter(character)
+	local function assign(part)
+		if part:IsA("BasePart") then
+			part.CollisionGroup = Config.Collision.Players
+		end
+	end
+	for _, part in character:GetDescendants() do
+		assign(part)
+	end
+	character.DescendantAdded:Connect(assign)
+end
+
+local function onPlayerAdded(player)
+	task.spawn(Shop.setup, player)
+	if player.Character then
+		groupCharacter(player.Character)
+	end
+	player.CharacterAdded:Connect(function(character)
+		groupCharacter(character)
+		character:WaitForChild("Humanoid", 10)
+		Progression.applySpeed(player)
+		character:WaitForChild("Head", 10)
+		refreshBadge(player)
+	end)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	for _, name in { "Coins", "Rebirths" } do
+		local value = Instance.new("IntValue")
+		value.Name = name
+		value.Parent = stats
+	end
+	stats.Parent = player
+
+	-- wait until the player has really loaded in (pre-roll ads delay this on mobile)
+	while player.Parent and player.Presence ~= Enum.PlayerPresence.Connected do
+		player:GetPropertyChangedSignal("Presence"):Wait()
+	end
+	local data, loaded = PlayerData.load(player.UserId)
+	if not player.Parent then
+		return
+	end
+	if not assignPlot(player, data, loaded) then
+		waiting[player] = { data, loaded }
+		feedbackRemote:FireClient(player, "Error", 0, "All plots are full - you'll get the next free one")
+	end
+end
+
+local function save(session, userId)
+	if session.canSave then
+		PlayerData.save(userId, session.data)
+		Progression.recordScore(userId, session.data)
+	end
+end
+
+local pendingSaves = 0
+Players.PlayerRemoving:Connect(function(player)
+	waiting[player] = nil
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	sessions[player] = nil
+	if session.follower then
+		session.follower:Destroy()
+	end
+	pendingSaves += 1
+	save(session, player.UserId)
+	pendingSaves -= 1
+	clearPlot(session.plot)
+	plotOwners[session.plot] = nil
+	setSign(session.plot, "Plot " .. session.plot)
+	local nextPlayer, entry = next(waiting)
+	if nextPlayer then
+		waiting[nextPlayer] = nil
+		assignPlot(nextPlayer, entry[1], entry[2])
+	end
+end)
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
+
+game:BindToClose(function()
+	for player, session in sessions do
+		pendingSaves += 1
+		task.spawn(function()
+			save(session, player.UserId)
+			pendingSaves -= 1
+		end)
+	end
+	while pendingSaves > 0 do
+		task.wait()
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(Config.Data.AutoSaveInterval)
+		for player, session in sessions do
+			task.spawn(save, session, player.UserId)
+		end
+	end
+end)
+
+local function flatDistance(a, b)
+	return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude
+end
+
+Crystals.build()
+
+local lastTick = os.clock()
+while true do
+	task.wait(Config.Server.Tick)
+	local now = os.clock()
+	local elapsed = now - lastTick
+	lastTick = now
+	for player, session in sessions do
+		local data = session.data
+		if data.luckSeconds > 0 then
+			data.luckSeconds = math.max(0, data.luckSeconds - elapsed)
+			player:SetAttribute("LuckSeconds", math.ceil(data.luckSeconds))
+		end
+
+		-- Auto-Collect pass: pull orbs from your own plot into the bag
+		local magnet = Config.Shop.AutoCollect
+		if Shop.has(player, "AutoCollect") and now - (session.lastPull or 0) >= magnet.Interval then
+			session.lastPull = now
+			local pulled = {}
+			for _, orb in folderIn(plotModel(session.plot), "Orbs"):GetChildren() do
+				if session.carried >= Config.Orbs.MaxCarried or #pulled >= magnet.OrbsPerPull then
+					break
+				end
+				session.carried = math.min(Config.Orbs.MaxCarried, session.carried + orb:GetAttribute("Count"))
+				session.carriedValue += orb:GetAttribute("Value")
+				table.insert(pulled, { orb.Position, orb.Color })
+				orb:Destroy()
+			end
+			if #pulled > 0 then
+				Rewards.progress(player, "Collect", #pulled)
+				publish(player)
+				feedbackRemote:FireClient(player, "Magnet", #pulled, "", pulled)
+			end
+		end
+
+		for _, duck in session.ducks do
+			if now >= duck.nextDrop then
+				duck.nextDrop = now + Config.Tiers[duck.tier].DropInterval
+				dropOrb(session, duck)
+			end
+		end
+
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root then
+			continue
+		end
+		Progression.checkGate(player, session, root)
+
+		local burst = Crystals.update(player, session, root, Progression.orbMultiplier())
+		if burst then
+			feedbackRemote:FireClient(player, "Crystal", burst)
+			Rewards.progress(player, "Crystal", 1)
+			publish(player)
+		end
+
+		local picked = 0
+		for _, orb in folderIn(plotModel(session.plot), "Orbs"):GetChildren() do
+			if session.carried >= Config.Orbs.MaxCarried then
+				break
+			end
+			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then
+				session.carried = math.min(Config.Orbs.MaxCarried, session.carried + orb:GetAttribute("Count"))
+				session.carriedValue += orb:GetAttribute("Value")
+				picked += orb:GetAttribute("Count")
+				orb:Destroy()
+			end
+		end
+		for _, orb in Crystals.orbsFor(player) do
+			if session.carried >= Config.Orbs.MaxCarried then
+				break
+			end
+			if flatDistance(orb.Position, root.Position) <= Config.CollectRadius(session.data.rebirths) then
+				session.carried += 1
+				session.carriedValue += orb:GetAttribute("Value")
+				picked += 1
+				orb:Destroy()
+			end
+		end
+		if picked > 0 then
+			Rewards.progress(player, "Collect", picked)
+			publish(player)
+			feedbackRemote:FireClient(player, "Collect", picked)
+		end
+
+		if session.carried > 0
+			and now - session.lastSell >= Config.Sell.Cooldown
+			and flatDistance(sellPad.Position, root.Position) <= SELL_RADIUS
+		then
+			session.lastSell = now
+			local bonus = if Shop.has(player, "DoubleCoins") then Config.Shop.DoubleCoins.Multiplier else 1
+			local earned = math.floor(session.carriedValue * Config.RebirthMultiplier(session.data.rebirths) * bonus + 0.5)
+			session.data.coins += earned
+			session.carried = 0
+			session.carriedValue = 0
+			Rewards.progress(player, "Sell", earned)
+			publish(player)
+			feedbackRemote:FireClient(player, "Sell", earned)
+		end
+	end
+end

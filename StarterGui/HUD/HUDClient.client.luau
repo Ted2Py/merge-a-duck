@@ -1,0 +1,565 @@
+-- Mobile-first HUD plus all player feedback (sound, pop/shake, floating numbers).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage:WaitForChild("GameConfig"))
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local actionRemote = remotes:WaitForChild("Action")
+local feedbackRemote = remotes:WaitForChild("Feedback")
+
+local player = Players.LocalPlayer
+local gui = script.Parent
+
+-- On touch screens the default player list covers the top bar, so hide it there
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+local function updatePlayerList()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not touch)
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updatePlayerList)
+updatePlayerList()
+
+-- Audio (new audio API: AudioPlayer -> Wire -> AudioDeviceOutput)
+local output = Instance.new("AudioDeviceOutput")
+output.Parent = SoundService
+local sounds = {}
+for name, info in Config.Sounds do
+	local audio = Instance.new("AudioPlayer")
+	audio.Name = "HUD_" .. name
+	audio.Asset = "rbxassetid://" .. info.Id
+	audio.Volume = info.Volume
+	audio.PlaybackSpeed = info.Speed
+	audio.Parent = SoundService
+	local wire = Instance.new("Wire")
+	wire.SourceInstance = audio
+	wire.TargetInstance = output
+	wire.Parent = audio
+	sounds[name] = audio
+end
+local function play(name)
+	local audio = sounds[name]
+	audio.TimePosition = 0
+	audio:Play()
+end
+
+local function make(className, properties, parent)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function style(object, maxTextSize)
+	object.Font = Enum.Font.FredokaOne
+	object.TextScaled = true
+	object.TextColor3 = Color3.new(1, 1, 1)
+	make("UITextSizeConstraint", { MaxTextSize = maxTextSize, MinTextSize = 10 }, object)
+	make("UIStroke", { Thickness = 2, Color = Color3.fromRGB(30, 30, 45) }, object)
+end
+
+local function panel(className, name, color, size, position, parent)
+	local object = make(className, {
+		Name = name,
+		Size = size,
+		Position = position,
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+	}, parent)
+	make("UICorner", { CornerRadius = UDim.new(0.25, 0) }, object)
+	make("UIPadding", {
+		PaddingLeft = UDim.new(0.05, 0),
+		PaddingRight = UDim.new(0.05, 0),
+		PaddingTop = UDim.new(0.08, 0),
+		PaddingBottom = UDim.new(0.08, 0),
+	}, object)
+	make("UIScale", {}, object)
+	return object
+end
+
+-- Top centre: coins and collected count
+local top = make("Frame", {
+	Name = "TopBar",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromScale(0.5, 0.02),
+	Size = UDim2.fromScale(0.42, 0.09),
+	BackgroundTransparency = 1,
+}, gui)
+make("UISizeConstraint", { MinSize = Vector2.new(230, 36), MaxSize = Vector2.new(520, 70) }, top)
+
+local coins = panel("TextLabel", "Coins", Color3.fromRGB(240, 170, 30), UDim2.fromScale(0.54, 1), UDim2.fromScale(0, 0), top)
+style(coins, 34)
+local carried = panel("TextLabel", "Collected", Color3.fromRGB(70, 140, 230), UDim2.fromScale(0.44, 1), UDim2.fromScale(0.56, 0), top)
+style(carried, 30)
+
+-- Right side, above the mobile jump button: egg and rebirth
+local actions = make("Frame", {
+	Name = "Actions",
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.fromScale(0.98, 0.42),
+	Size = UDim2.fromScale(0.2, 0.42),
+	BackgroundTransparency = 1,
+}, gui)
+make("UISizeConstraint", { MinSize = Vector2.new(120, 150), MaxSize = Vector2.new(260, 270) }, actions)
+
+local eggButton = panel("TextButton", "BuyEgg", Color3.fromRGB(70, 200, 90), UDim2.fromScale(1, 0.31), UDim2.fromScale(0, 0), actions)
+style(eggButton, 28)
+local rebirthButton = panel("TextButton", "Rebirth", Color3.fromRGB(170, 90, 230), UDim2.fromScale(1, 0.31), UDim2.fromScale(0, 0.69), actions)
+style(rebirthButton, 26)
+local mergeButton = panel("TextButton", "Merge", Config.Theme.Grey, UDim2.fromScale(1, 0.31), UDim2.fromScale(0, 0.345), actions)
+style(mergeButton, 26)
+-- the merge button's border doubles as its "ready" glow
+local mergeGlow = make("UIStroke", {
+	Name = "Border",
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	Color = Config.UIStyle.BorderColor,
+	Thickness = Config.UIStyle.BorderThickness,
+}, mergeButton)
+local mergePulse = TweenService:Create(mergeGlow, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.7 })
+
+-- Left side, clear of the thumbstick: promo codes
+local codesButton = panel("TextButton", "Codes", Color3.fromRGB(40, 170, 200), UDim2.fromScale(0.11, 0.1), UDim2.fromScale(0.02, 0.36), gui)
+codesButton.AnchorPoint = Vector2.new(0, 0.5)
+codesButton.Text = "CODES"
+style(codesButton, 24)
+make("UISizeConstraint", { MinSize = Vector2.new(76, 40), MaxSize = Vector2.new(150, 56) }, codesButton)
+
+local codesWindow = panel("Frame", "CodesWindow", Config.Theme.Window, UDim2.fromScale(0.46, 0.4), UDim2.fromScale(0.5, 0.45), gui)
+codesWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+codesWindow.Visible = false
+codesWindow.ZIndex = 5
+codesWindow.UICorner.CornerRadius = UDim.new(0.1, 0)
+make("UISizeConstraint", { MinSize = Vector2.new(260, 170), MaxSize = Vector2.new(440, 260) }, codesWindow)
+local codesTitle = make("TextLabel", { Size = UDim2.fromScale(0.75, 0.24), BackgroundTransparency = 1, Text = "ENTER CODE" }, codesWindow)
+style(codesTitle, 30)
+local closeButton = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromScale(0.18, 0.24), UDim2.fromScale(0.82, 0), codesWindow)
+closeButton.Text = "X"
+style(closeButton, 26)
+local codeBox = panel("TextBox", "CodeBox", Color3.fromRGB(25, 28, 45), UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.32), codesWindow)
+codeBox.Text = ""
+codeBox.PlaceholderText = "Type code here"
+codeBox.ClearTextOnFocus = false
+style(codeBox, 30)
+local redeemButton = panel("TextButton", "Redeem", Color3.fromRGB(70, 200, 90), UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7), codesWindow)
+redeemButton.Text = "REDEEM"
+style(redeemButton, 30)
+
+local toast = make("TextLabel", {
+	Name = "Toast",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromScale(0.5, 0.15),
+	Size = UDim2.fromScale(0.6, 0.08),
+	BackgroundTransparency = 1,
+	Visible = false,
+}, gui)
+style(toast, 36)
+make("UIScale", {}, toast)
+
+-- Feedback helpers
+local function pop(object)
+	local scale = object:FindFirstChildOfClass("UIScale")
+	scale.Scale = 1.18
+	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+end
+
+local function shake(object)
+	object.Rotation = -7
+	local tween = TweenService:Create(object, TweenInfo.new(0.06, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, 4, true), { Rotation = 7 })
+	tween.Completed:Connect(function()
+		object.Rotation = 0
+	end)
+	tween:Play()
+end
+
+local function float(text, color)
+	local label = make("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.4 + math.random() * 0.2, 0.58),
+		Size = UDim2.fromScale(0.3, 0.08),
+		BackgroundTransparency = 1,
+		Text = text,
+	}, gui)
+	style(label, 40)
+	label.TextColor3 = color
+	local tween = TweenService:Create(label, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Position = label.Position - UDim2.fromScale(0, 0.2),
+		TextTransparency = 1,
+	})
+	tween.Completed:Connect(function()
+		label:Destroy()
+	end)
+	tween:Play()
+end
+
+local toastToken = 0
+local function showToast(text, color)
+	toastToken += 1
+	local token = toastToken
+	toast.Text = text
+	toast.TextColor3 = color
+	toast.Visible = true
+	task.delay(2, function()
+		if token == toastToken then
+			toast.Visible = false
+		end
+	end)
+end
+
+local function short(number)
+	if number >= 1e6 then
+		return string.format("%.1fM", number / 1e6)
+	elseif number >= 1e4 then
+		return string.format("%.1fK", number / 1e3)
+	end
+	return tostring(number)
+end
+
+-- State
+local ui -- filled in below, shared with the panel modules
+local function openRebirth()
+	ui.openRebirth()
+end
+
+local function refresh()
+	local rebirths = player:GetAttribute("Rebirths") or 0
+	local amount = player:GetAttribute("Carried") or 0
+	coins.Text = short(player:GetAttribute("Coins") or 0)
+	carried.Text = amount .. "/" .. Config.Orbs.MaxCarried
+	local mergeTier = player:GetAttribute("MergeTier") or 0
+	local ready = mergeTier > 0
+	mergeButton.Text = if ready then "MERGE\n3 " .. Config.Tiers[mergeTier].Name else "MERGE\nneed " .. Config.Merge.Required
+	mergeButton.BackgroundColor3 = if ready then Color3.fromRGB(255, 140, 30) else Config.Theme.Grey
+	mergeGlow.Color = if ready then Color3.fromRGB(255, 255, 160) else Config.UIStyle.BorderColor
+	mergeButton:SetAttribute("Shine", ready)
+	if ready then
+		mergePulse:Play()
+	else
+		mergePulse:Cancel()
+		mergeGlow.Transparency = 0
+	end
+	-- which egg the button sells right now (0 = the starter egg)
+	local island = Config.Islands[player:GetAttribute("BuyContext") or 0]
+	local price = player:GetAttribute(if island then island.Key .. "EggCost" else "EggCost") or 0
+	eggButton.Text = (if island then string.upper(island.Name:match("^%S+")) .. " EGG" else "BUY EGG") .. "\n" .. short(price)
+	eggButton:SetAttribute("Icon", if island then "Egg" .. island.Key else "Egg")
+	rebirthButton.Text = "REBIRTH x" .. Config.RebirthMultiplier(rebirths + 1) .. "\n" .. short(player:GetAttribute("RebirthCost") or 0)
+end
+player.AttributeChanged:Connect(refresh)
+refresh()
+
+eggButton.Activated:Connect(function()
+	pop(eggButton)
+	actionRemote:FireServer("BuyEgg", player:GetAttribute("BuyContext"))
+end)
+
+-- the island you stand on; on your own plot, your best unlocked egg
+local function buyContext()
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local world = workspace:FindFirstChild("World")
+	if not root or not world then
+		return 0
+	end
+	local rebirths = player:GetAttribute("Rebirths") or 0
+	local best = 0
+	for index, island in Config.Islands do
+		if rebirths >= island.Rebirths then
+			best = index -- islands are listed in unlock order
+			local model = world.Islands:FindFirstChild(island.Key)
+			local ground = model and model:FindFirstChild("Ground")
+			if ground then
+				local away = root.Position - ground.Position
+				if Vector2.new(away.X, away.Z).Magnitude < Config.BuyButton.IslandRadius then
+					return index
+				end
+			end
+		end
+	end
+	local plot = world.Plots:FindFirstChild("Plot" .. (player:GetAttribute("PlotIndex") or 0))
+	local floor = plot and plot:FindFirstChild("Floor")
+	if floor then
+		local at = floor.CFrame:PointToObjectSpace(root.Position)
+		if math.abs(at.X) <= floor.Size.X / 2 and math.abs(at.Z) <= floor.Size.Z / 2 then
+			return best
+		end
+	end
+	return 0
+end
+task.spawn(function()
+	while true do
+		player:SetAttribute("BuyContext", buyContext())
+		task.wait(Config.BuyButton.CheckEvery)
+	end
+end)
+rebirthButton.Activated:Connect(function()
+	pop(rebirthButton)
+	openRebirth() -- the Rebirth panel (ExtrasPanel)
+end)
+mergeButton.Activated:Connect(function()
+	pop(mergeButton)
+	ui.openMerge() -- the Merge panel (ExtrasPanel)
+end)
+codesButton.Activated:Connect(function()
+	pop(codesButton)
+	ui.toggle(codesWindow)
+end)
+closeButton.Activated:Connect(function()
+	ui.setOpen(codesWindow, false)
+end)
+local function submitCode()
+	pop(redeemButton)
+	actionRemote:FireServer("Redeem", string.sub(codeBox.Text, 1, Config.CodeMaxLength))
+end
+redeemButton.Activated:Connect(submitCode)
+codeBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		submitCode()
+	end
+end)
+
+-- Little bounce on a freshly merged duck
+local function popModel(model)
+	if not model then
+		return
+	end
+	local base = model:GetScale()
+	local value = Instance.new("NumberValue")
+	value.Value = 1.6
+	value.Changed:Connect(function(factor)
+		if model.Parent then
+			model:ScaleTo(base * factor)
+		end
+	end)
+	model:ScaleTo(base * 1.6)
+	local tween = TweenService:Create(value, TweenInfo.new(0.5, Enum.EasingStyle.Back), { Value = 1 })
+	tween.Completed:Connect(function()
+		value:Destroy()
+	end)
+	tween:Play()
+end
+
+feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _, mutation)
+	if kind == "Collect" then
+		play("Collect")
+		pop(carried)
+		float("+" .. amount, Color3.fromRGB(150, 210, 255))
+	elseif kind == "Sell" then
+		play("Sell")
+		pop(coins)
+		shake(coins)
+		float("+" .. short(amount) .. " coins", Color3.fromRGB(255, 220, 60))
+	elseif kind == "Hatch" then
+		play("Crack")
+		pop(coins)
+		shake(eggButton)
+		float("-" .. short(amount), Color3.fromRGB(255, 120, 120))
+		-- reveal the result when the egg animation (WorldFX) finishes
+		task.delay(Config.HatchSeconds, function()
+			play("Hatch")
+			local mutated = mutation and Config.Mutations[mutation]
+			if mutated then
+				float("x" .. mutated.Multiplier .. " " .. string.upper(mutated.Name) .. "!", mutated.Color)
+				pop(toast)
+			end
+			showToast("You hatched a " .. text .. " duck!", if mutated then mutated.Color else Config.Tiers[tier].Color)
+		end)
+	elseif kind == "Rebirth" then
+		play("Rebirth")
+		pop(coins)
+		shake(rebirthButton)
+		float("x" .. amount .. " coins", Color3.fromRGB(220, 150, 255))
+		showToast("REBIRTH! Everything now sells for x" .. amount, Color3.fromRGB(220, 150, 255))
+	elseif kind == "Merge" then
+		play("Merge")
+		pop(mergeButton)
+		shake(mergeButton)
+		popModel(model)
+		float(if amount > 1 then amount .. " MERGES!" else "MERGED!", Config.Tiers[tier].Color)
+		showToast("You made a " .. text .. " duck!", Config.Tiers[tier].Color)
+	elseif kind == "Code" then
+		play("Code")
+		pop(coins)
+		shake(coins)
+		ui.setOpen(codesWindow, false)
+		codeBox.Text = ""
+		float("+" .. short(amount) .. " coins", Color3.fromRGB(255, 220, 60))
+		showToast("Code redeemed: coins + a " .. text .. " duck!", Config.Tiers[tier].Color)
+	elseif kind == "Error" then
+		play("Error")
+		-- the 4th argument names which button the error came from
+		local source = { BuyEgg = eggButton, Rebirth = rebirthButton, Merge = mergeButton, Codes = redeemButton, Shop = gui:FindFirstChild("Shop"), Gifts = gui:FindFirstChild("Gifts"), Quests = gui:FindFirstChild("Quests"), Daily = gui:FindFirstChild("Daily") }
+		shake(source[tier] or eggButton)
+		showToast(text, Color3.fromRGB(255, 130, 130))
+	end
+end)
+
+-- The shop lives in its own module and reuses the helpers above
+ui = {
+	gui = gui, make = make, style = style, panel = panel, pop = pop, shake = shake,
+	float = float, showToast = showToast, play = play,
+	actionRemote = actionRemote, feedbackRemote = feedbackRemote,
+}
+ui.short = short
+
+-- Dark card over an egg: name and price, promise, odds in two columns, mutations
+function ui.eggCard(name, offsetY)
+	local card = Config.EggCard
+	local board = make("BillboardGui", { Name = name, Size = UDim2.fromScale(card.Width, card.Height), StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0), MaxDistance = card.MaxDistance, ResetOnSpawn = false }, gui.Parent)
+	local back = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = card.Color, BackgroundTransparency = card.Transparency, BorderSizePixel = 0 }, board)
+	make("UICorner", { CornerRadius = UDim.new(0.09, 0) }, back)
+	make("UIStroke", { Thickness = 1.5, Color = Color3.new(1, 1, 1), Transparency = card.Edge }, back)
+	local function row(x, y, width, height, color)
+		local label = make("TextLabel", { Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(width, height), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = color, Text = "" }, back)
+		label:SetAttribute("Styled", true) -- already styled, leave it alone
+		return label
+	end
+	local title = row(0.04, 0.04, 0.92, 0.17, Color3.new(1, 1, 1))
+	local promise = row(0.04, 0.22, 0.92, 0.12, Color3.fromRGB(255, 215, 90))
+	local mutations = row(0.04, 0.86, 0.92, 0.1, Color3.fromRGB(200, 190, 255))
+	local cells = {}
+	for i = 1, #Config.Tiers do
+		cells[i] = row(0, 0, 0.44, 0.14, Color3.new(1, 1, 1))
+	end
+
+	local result = { board = board }
+	-- odds is the list from Config.EggOdds; tiers that cannot hatch are left out
+	function result.set(titleText, promiseText, odds, mutationText)
+		title.Text, promise.Text, mutations.Text = titleText, promiseText, mutationText
+		local used = 0
+		for tier, value in odds do
+			if value > 0 then
+				used += 1
+				local cell = cells[used]
+				cell.Text = Config.Tiers[tier].Name .. "  " .. Config.Percent(value)
+				cell.TextColor3 = Config.Tiers[tier].Color
+				cell.Position = UDim2.fromScale(0.05 + (used - 1) % 2 * 0.46, 0.38 + (used - 1) // 2 * 0.155)
+				cell.Visible = true
+			end
+		end
+		for i = used + 1, #cells do
+			cells[i].Visible = false
+		end
+	end
+	return result
+end
+
+require(gui:WaitForChild("ShopPanel"))(ui)
+require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, index, gifts, music
+require(gui:WaitForChild("RewardsPanel"))(ui) -- quests and daily rewards
+require(gui:WaitForChild("WorldFX"))(ui) -- islands, bobbing, hatch animation
+-- Rebirth unlocks: island fast-travel pills, Auto-Hatch and Multi-Hatch
+do
+	local unlocks = Config.Unlocks
+	local travelRow = make("Frame", { Name = "Travel", AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Size = UDim2.fromOffset(252, 28), Visible = false }, gui)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, travelRow)
+	local pills = {}
+	for index = 0, #Config.Islands do
+		local island = Config.Islands[index]
+		local color = if island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)
+		local pill = panel("TextButton", "Go" .. index, color, UDim2.fromOffset(60, 28), UDim2.new(), travelRow)
+		pill.LayoutOrder = index
+		pill.Text = if island then island.Name:match("^%S+") else "Spawn"
+		style(pill, 15)
+		pill.Activated:Connect(function()
+			pop(pill)
+			actionRemote:FireServer("Travel", index)
+		end)
+		pills[index] = pill
+	end
+
+	-- under the coin bar, wherever that ends on this screen
+	local function placeTravel()
+		local bar = gui.TopBar
+		travelRow.Position = UDim2.fromOffset(gui.AbsoluteSize.X / 2, bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeTravel)
+	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeTravel)
+	task.defer(placeTravel)
+
+	-- both sit beside the BUY EGG column, level with Merge and Rebirth
+	local function sideButton(name, y)
+		local button = panel("TextButton", name, Color3.fromRGB(60, 65, 100), UDim2.fromScale(0.42, 0.31), UDim2.fromScale(-0.05, y), actions)
+		button.AnchorPoint = Vector2.new(1, 0)
+		button.Visible = false
+		style(button, 18)
+		return button
+	end
+	local autoButton = sideButton("AutoHatch", 0.345)
+	local multiButton = sideButton("MultiHatch", 0.69)
+	local auto = false
+	local function refreshUnlocks()
+		local rebirths = player:GetAttribute("Rebirths") or 0
+		travelRow.Visible = rebirths >= unlocks.FastTravel
+		for index, pill in pills do
+			local island = Config.Islands[index]
+			pill.Visible = not island or rebirths >= island.Rebirths
+		end
+		autoButton.Visible = rebirths >= unlocks.AutoHatch
+		autoButton.Text = if auto then "AUTO\nON" else "AUTO\nOFF"
+		autoButton.BackgroundColor3 = if auto then Color3.fromRGB(70, 200, 90) else Color3.fromRGB(60, 65, 100)
+		multiButton.Visible = Config.MaxHatch(rebirths) > 1
+		multiButton.Text = "HATCH\nx" .. (player:GetAttribute("Multi") or 1)
+	end
+	player.AttributeChanged:Connect(refreshUnlocks)
+	refreshUnlocks()
+
+	multiButton.Activated:Connect(function()
+		pop(multiButton)
+		play("Collect")
+		actionRemote:FireServer("Multi")
+	end)
+	autoButton.Activated:Connect(function()
+		auto = not auto
+		pop(autoButton)
+		play("Collect")
+		refreshUnlocks()
+		showToast(if auto then "Auto-Hatch on" else "Auto-Hatch off", Color3.fromRGB(150, 255, 160))
+		if auto then
+			task.spawn(function()
+				while auto do
+					actionRemote:FireServer("BuyEgg", player:GetAttribute("BuyContext"))
+					task.wait(unlocks.AutoInterval)
+				end
+			end)
+		end
+	end)
+	feedbackRemote.OnClientEvent:Connect(function(kind, _, message, source)
+		if kind == "Error" and source == "BuyEgg" and auto then
+			auto = false -- out of coins or room: stop instead of nagging
+			refreshUnlocks()
+		elseif kind == "Travel" then
+			play("Unlock")
+			showToast(message .. "!", Color3.fromRGB(150, 220, 255))
+		end
+	end)
+end
+
+require(gui:WaitForChild("UIKit"))(ui) -- shared look, applied last
+
+-- Marker over your own plot
+local marker
+local function markPlot()
+	local index = player:GetAttribute("PlotIndex")
+	if not index then
+		return
+	end
+	if marker then
+		marker:Destroy()
+	end
+	local plot = workspace:WaitForChild("World"):WaitForChild("Plots"):WaitForChild("Plot" .. index)
+	marker = make("BillboardGui", {
+		Name = "YourPlot",
+		Adornee = plot:WaitForChild("Floor"),
+		Size = UDim2.fromScale(10, 2),
+		StudsOffsetWorldSpace = Vector3.new(0, 8, 0),
+		ResetOnSpawn = false,
+	}, gui.Parent)
+	local label = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "YOUR PLOT" }, marker)
+	style(label, 100)
+	label.TextColor3 = Color3.fromRGB(120, 255, 140)
+end
+player:GetAttributeChangedSignal("PlotIndex"):Connect(markPlot)
+markPlot()

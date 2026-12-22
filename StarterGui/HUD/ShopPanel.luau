@@ -1,0 +1,262 @@
+-- SHOP button and window, egg odds display, and purchase/magnet feedback.
+-- HUDClient calls this once and passes its UI helpers in `ui`.
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage:WaitForChild("GameConfig"))
+local player = Players.LocalPlayer
+
+return function(ui)
+	local gui, make, style, panel = ui.gui, ui.make, ui.style, ui.panel
+	local actionRemote, feedbackRemote = ui.actionRemote, ui.feedbackRemote
+
+	local percent = Config.Percent
+
+	local shopButton = panel("TextButton", "Shop", Color3.fromRGB(235, 80, 130), UDim2.fromScale(0.11, 0.1), UDim2.fromScale(0.02, 0.5), gui)
+	shopButton.AnchorPoint = Vector2.new(0, 0.5)
+	style(shopButton, 24)
+	make("UISizeConstraint", { MinSize = Vector2.new(76, 40), MaxSize = Vector2.new(150, 56) }, shopButton)
+
+	-- a worded button next to Buy Egg, so odds are one tap away before buying
+	local actions = gui.Actions
+	local oddsButton = panel("TextButton", "Odds", Color3.fromRGB(60, 65, 100), UDim2.fromScale(0.42, 0.31), UDim2.fromScale(-0.05, 0), actions)
+	oddsButton.AnchorPoint = Vector2.new(1, 0)
+	oddsButton.Text = "EGG\nODDS"
+	style(oddsButton, 18)
+
+	local window = panel("Frame", "ShopWindow", Config.Theme.Window, UDim2.fromScale(0.56, 0.74), UDim2.fromScale(0.5, 0.53), gui)
+	window.AnchorPoint = Vector2.new(0.5, 0.5)
+	window.Visible = false
+	window.ZIndex = 6
+	window.UICorner.CornerRadius = UDim.new(0, 16)
+	make("UISizeConstraint", { MinSize = Vector2.new(290, 230), MaxSize = Vector2.new(460, 480) }, window)
+	local function tab(name, text, x)
+		local button = panel("TextButton", name, Color3.fromRGB(235, 80, 130), UDim2.new(0.5, -28, 0, 34), UDim2.new(x, if x > 0 then -20 else 0, 0, 0), window)
+		button.Text = text
+		style(button, 22)
+		return button
+	end
+	local itemsTab = tab("ItemsTab", "ITEMS", 0)
+	local skinsTab = tab("SkinsTab", "SKINS", 0.5)
+	local close = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromOffset(40, 34), UDim2.fromScale(1, 0), window)
+	close.AnchorPoint = Vector2.new(1, 0)
+	close.Text = "X"
+	style(close, 22)
+
+	local list = make("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.fromOffset(0, 40),
+		Size = UDim2.new(1, 0, 1, -40),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+	}, window)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+	local function text(parent, properties, maxSize)
+		properties.BackgroundTransparency = 1
+		properties.TextXAlignment = Enum.TextXAlignment.Left
+		local label = make("TextLabel", properties, parent)
+		style(label, maxSize)
+		return label
+	end
+
+	local cards = {}
+	for key, item in Config.Shop do
+		local card = make("Frame", { Name = key, Size = UDim2.new(1, -10, 0, 74), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = item.Order }, list)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
+		text(card, { Position = UDim2.new(0, 10, 0, 4), Size = UDim2.new(0.66, -10, 0, 24), Text = item.Name }, 22)
+		local about = text(card, { Position = UDim2.new(0, 10, 0, 28), Size = UDim2.new(0.66, -10, 0, 44), TextWrapped = true }, 14)
+		local buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.32, 0, 0, 46), UDim2.new(0.66, 0, 0, 14), card)
+		style(buy, 20)
+		cards[key] = { frame = card, about = about, buy = buy, price = item.Price }
+		buy.Activated:Connect(function()
+			ui.pop(buy)
+			actionRemote:FireServer("ShopBuy", key)
+		end)
+		-- once a real ID is in place, show the real price
+		if item.Id > 0 then
+			task.spawn(function()
+				local infoType = if item.Kind == "Pass" then Enum.InfoType.GamePass else Enum.InfoType.Product
+				local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, item.Id, infoType)
+				if ok and info.PriceInRobux then
+					cards[key].price = info.PriceInRobux
+					ui.refresh()
+				end
+			end)
+		end
+	end
+	cards.DoubleCoins.about.Text = "Every sale pays x" .. Config.Shop.DoubleCoins.Multiplier .. " coins. Forever."
+	cards.AutoCollect.about.Text = "Orbs on your plot fly into your bag. Forever."
+	cards.CoinPack.about.Text = Config.Shop.CoinPack.Coins .. " coins right now."
+	local function describeBoost()
+		local boost = Config.Shop.LuckBoost
+		local rebirths = player:GetAttribute("Rebirths") or 0
+		local normal, lucky = Config.EggOdds(false, nil, rebirths), Config.EggOdds(true, nil, rebirths)
+		local parts = {}
+		for index = boost.MinTier, #Config.Tiers do
+			table.insert(parts, Config.Tiers[index].Name .. " " .. percent(normal[index]) .. ">" .. percent(lucky[index]))
+		end
+		cards.LuckBoost.about.Text = boost.Duration / 60 .. " min, all eggs x" .. boost.Multiplier .. " Rare+. Basic egg: " .. table.concat(parts, ", ")
+	end
+
+	local oddsBox = make("Frame", { Name = "EggOdds", Size = UDim2.new(1, -10, 0, 296), BackgroundColor3 = Config.Theme.Track, BorderSizePixel = 0, LayoutOrder = 10 }, list)
+	make("UICorner", { CornerRadius = UDim.new(0, 10) }, oddsBox)
+	local oddsTitle = text(oddsBox, { Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -20, 0, 24) }, 20)
+	local rows = {}
+	for index, tier in Config.Tiers do
+		rows[index] = text(oddsBox, { Position = UDim2.fromOffset(10, 8 + index * 24), Size = UDim2.new(1, -20, 0, 22) }, 18)
+		rows[index].TextColor3 = tier.Color
+	end
+	text(oddsBox, { Position = UDim2.fromOffset(10, 178), Size = UDim2.new(1, -20, 0, 16), Text = "Rounded values may not total exactly 100%." }, 13)
+	text(oddsBox, { Position = UDim2.fromOffset(10, 198), Size = UDim2.new(1, -20, 0, 22), Text = "MUTATION CHANCE (every egg)" }, 18)
+	local mutationRows = {}
+	for index, mutation in Config.Mutations do
+		local line = text(oddsBox, { Position = UDim2.fromOffset(10, 198 + index * 23), Size = UDim2.new(1, -20, 0, 21), Text = mutation.Name .. "  " .. percent(mutation.Chance) .. "   (sells x" .. mutation.Multiplier .. ")" }, 17)
+		line.TextColor3 = mutation.Color
+		mutationRows[index] = line
+	end
+
+	-- the same odds on a board above the egg
+	local hubCard = ui.eggCard("EggOddsBoard", Config.WorldText.OddsHeight)
+	local board = hubCard.board
+	task.spawn(function()
+		board.Adornee = workspace:WaitForChild("World"):WaitForChild("CentralHub"):WaitForChild("EggPedestal"):WaitForChild("PlaceholderEgg")
+	end)
+
+	-- ---------- aura skins tab ----------
+	local skinList = list:Clone()
+	skinList:ClearAllChildren()
+	skinList.Name = "SkinList"
+	skinList.Visible = false
+	skinList.Parent = window
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, skinList)
+	local skinButtons = {}
+	for key, skin in Config.Skins do
+		local card = make("Frame", { Name = key, Size = UDim2.new(1, -10, 0, 62), BackgroundColor3 = Config.Theme.Card, BorderSizePixel = 0, LayoutOrder = skin.Order }, skinList)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
+		local swatch = make("Frame", { Position = UDim2.fromOffset(10, 13), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = skin.Color, BorderSizePixel = 0 }, card)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, swatch)
+		text(card, { Position = UDim2.fromOffset(54, 18), Size = UDim2.new(0.62, -54, 0, 26), Text = skin.Name }, 21)
+		local use = panel("TextButton", "Use", Config.Theme.Gold, UDim2.new(0.34, 0, 0, 44), UDim2.new(0.64, 0, 0, 9), card)
+		style(use, 19)
+		use.Activated:Connect(function()
+			ui.pop(use)
+			actionRemote:FireServer("Skin", key)
+		end)
+		skinButtons[key] = use
+	end
+	local function showTab(skins)
+		list.Visible = not skins
+		skinList.Visible = skins
+		itemsTab.BackgroundColor3 = if skins then Config.Theme.Grey else Color3.fromRGB(235, 80, 130)
+		skinsTab.BackgroundColor3 = if skins then Color3.fromRGB(235, 80, 130) else Config.Theme.Grey
+	end
+	itemsTab.Activated:Connect(function()
+		showTab(false)
+	end)
+	skinsTab.Activated:Connect(function()
+		showTab(true)
+	end)
+	showTab(false)
+
+	local function refresh()
+		local ownedSkins = string.split(player:GetAttribute("Skins") or "", ",")
+		for key, use in skinButtons do
+			local has = table.find(ownedSkins, key) ~= nil
+			local worn = player:GetAttribute("Skin") == key
+			use.Text = if worn then "REMOVE" elseif has then "EQUIP" else Config.Skins[key].Price .. " coins"
+			use.BackgroundColor3 = if worn then Color3.fromRGB(255, 140, 30) elseif has then Color3.fromRGB(60, 150, 230) else Config.Theme.Gold
+		end
+		local left = player:GetAttribute("LuckSeconds") or 0
+		local clock = string.format("%d:%02d", left // 60, left % 60)
+		shopButton.Text = if left > 0 then clock else "SHOP"
+		shopButton:SetAttribute("Icon", if left > 0 then "Clover" else "Shop")
+		describeBoost()
+		local odds = Config.EggOdds(left > 0, nil, player:GetAttribute("Rebirths") or 0)
+		-- the list shows the odds of the egg the BUY button is selling
+		local island = Config.Islands[player:GetAttribute("BuyContext") or 0]
+		local shown = if island then Config.EggOdds(left > 0, island.Odds, player:GetAttribute("Rebirths") or 0) else odds
+		local eggName = if island then string.upper(island.EggName) else "EGG"
+		oddsTitle.Text = eggName .. " ODDS" .. (if left > 0 then " (2x luck " .. clock .. ")" else "")
+		for index, tier in Config.Tiers do
+			rows[index].Text = tier.Name .. "  " .. percent(shown[index])
+		end
+		local chances = Config.MutationOdds(island and island.MutationBoost)
+		for index, mutation in Config.Mutations do
+			mutationRows[index].Text = mutation.Name .. "  " .. percent(chances[index]) .. "   (sells x" .. mutation.Multiplier .. ")"
+		end
+		hubCard.set("Duck Egg  ·  " .. ui.short(player:GetAttribute("EggCost") or 0), if left > 0 then "2x luck is on!" else "Starter egg", odds, Config.MutationText())
+		for key, card in cards do
+			local item = Config.Shop[key]
+			card.frame.Visible = not item.PaidRandom or player:GetAttribute("PaidRandomAllowed") == true
+			card.buy.Text = if player:GetAttribute("Has_" .. key) then "OWNED" else "R$ " .. card.price
+		end
+	end
+	ui.refresh = refresh
+	player.AttributeChanged:Connect(refresh)
+	refresh()
+
+	shopButton.Activated:Connect(function()
+		ui.pop(shopButton)
+		showTab(false)
+		list.CanvasPosition = Vector2.zero
+		ui.toggle(window)
+	end)
+	oddsButton.Activated:Connect(function()
+		ui.pop(oddsButton)
+		showTab(false)
+		ui.setOpen(window, true)
+		task.defer(function()
+			list.CanvasPosition = Vector2.new(0, oddsBox.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y)
+		end)
+	end)
+	close.Activated:Connect(function()
+		ui.setOpen(window, false)
+	end)
+
+	-- little orbs that fly from the plot to your character (Auto-Collect)
+	local function fly(from, color)
+		local ghost = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * Config.Orbs.Size, Material = Enum.Material.Neon, Color = color, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Position = from }, workspace)
+		local started = os.clock()
+		local connection
+		connection = RunService.RenderStepped:Connect(function()
+			local alpha = (os.clock() - started) / 0.45
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if alpha >= 1 or not root then
+				connection:Disconnect()
+				ghost:Destroy()
+			else
+				ghost.Position = from:Lerp(root.Position, alpha * alpha) + Vector3.new(0, math.sin(alpha * math.pi) * 4, 0)
+			end
+		end)
+	end
+
+	feedbackRemote.OnClientEvent:Connect(function(kind, amount, message, extra)
+		if kind == "Skin" then
+			ui.play("Purchase")
+			ui.pop(shopButton)
+			ui.showToast(message, Color3.fromRGB(150, 255, 160))
+		elseif kind == "Magnet" then
+			for _, orb in extra do
+				fly(orb[1], orb[2])
+			end
+			ui.play("Collect")
+			ui.pop(gui.TopBar.Collected)
+			ui.float("+" .. amount, Color3.fromRGB(150, 210, 255))
+		elseif kind == "Purchase" then
+			ui.play("Purchase")
+			ui.pop(shopButton)
+			ui.shake(shopButton)
+			if amount > 0 then
+				ui.float("+" .. amount .. " coins", Color3.fromRGB(255, 220, 60))
+			end
+			ui.showToast(message, Color3.fromRGB(150, 255, 160))
+		end
+	end)
+end
