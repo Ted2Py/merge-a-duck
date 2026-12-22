@@ -441,4 +441,201 @@ function DuckBuilder.applySkin(model, key, floorTop)
 	end
 end
 
+-- ---------- island eggs ----------
+-- Turns each island's plain egg into its own little model. The egg part keeps
+-- its name and place (signs, prompts and the hatch wobble hang from it); the
+-- extra parts go in an "EggDecor" model beside it. Colours: GameConfig.EggLooks.
+local function decorPart(model, className, size, cframe, color, material)
+	local part = Instance.new(className)
+	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+	part.CastShadow = false
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material or Enum.Material.SmoothPlastic
+	part.Parent = model
+	return part
+end
+
+local function ellipsoid(model, size, cframe, color, material)
+	local part = decorPart(model, "Part", size, cframe, color, material)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+	return part
+end
+
+-- a thin rod from a to b
+local function rod(model, a, b, thickness, color, material)
+	return decorPart(model, "Part", Vector3.new(thickness, thickness, (b - a).Magnitude + thickness * 0.5), CFrame.lookAt((a + b) / 2, b), color, material)
+end
+
+-- a four-sided spike standing on `base`, pointing along its up direction
+local function spike(model, base, width, height, color, material, transparency)
+	for turn = 0, 3 do
+		local quarter = decorPart(model, "CornerWedgePart", Vector3.new(width / 2, height, width / 2), base * CFrame.Angles(0, turn * math.pi / 2, 0) * CFrame.new(-width / 4, height / 2, width / 4), color, material)
+		quarter.Transparency = transparency or 0
+	end
+end
+
+-- a point on the egg's shell: angle round it, then up (radians), lifted by `out`
+local function shell(egg, around, up, out)
+	local half = egg.Size / 2
+	local point = Vector3.new(half.X * math.cos(up) * math.cos(around), half.Y * math.sin(up), half.Z * math.cos(up) * math.sin(around))
+	return egg.Position + point + point.Unit * (out or 0)
+end
+
+local function ring(model, centre, radius, segments, thickness, color)
+	local function at(i)
+		local angle = i / segments * math.pi * 2
+		return centre * Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+	end
+	for i = 1, segments do
+		rod(model, at(i - 1), at(i), thickness, color, Enum.Material.Neon)
+	end
+end
+
+local function sparks(parent, color, rate, rise)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Color = ColorSequence.new(color)
+	emitter.Rate = rate
+	emitter.Lifetime = NumberRange.new(1.2, 2.2)
+	emitter.Speed = NumberRange.new(0.5, 1.5)
+	emitter.Acceleration = Vector3.new(0, rise, 0)
+	emitter.SpreadAngle = Vector2.new(60, 60)
+	emitter.Size = NumberSequence.new(0.28, 0)
+	emitter.LightEmission = 0.8
+	emitter.Parent = parent
+end
+
+local eggStyles = {}
+
+function eggStyles.Volcano(model, egg, front, look)
+	-- jagged magma cracks down the shell
+	for crack = 1, 6 do
+		local around = crack / 6 * math.pi * 2
+		local last = shell(egg, around, 1.15, 0.04)
+		for step = 1, 6 do
+			local point = shell(egg, around + (if step % 2 == 0 then 0.2 else -0.2), 1.15 - step * 0.36, 0.04)
+			rod(model, last, point, if step < 3 then 0.14 else 0.22, look.Glow, Enum.Material.Neon)
+			last = point
+		end
+	end
+	-- a nest of black rocks and hot embers
+	local floor = CFrame.new(egg.Position.X, egg.Position.Y - egg.Size.Y / 2, egg.Position.Z)
+	for i = 1, 10 do
+		local turn = CFrame.Angles(0, i / 10 * math.pi * 2, 0)
+		local hot = i % 2 == 0
+		spike(model, floor * turn * CFrame.new(0, -0.3, -2.1) * CFrame.Angles(-0.45, 0, 0), if hot then 0.7 else 1.1, if hot then 1.1 else 1.7, if hot then look.Ember else look.Rock, if hot then Enum.Material.Neon else Enum.Material.Slate)
+	end
+	sparks(egg, look.Glow, 9, 3)
+end
+
+function eggStyles.Frozen(model, egg, front, look)
+	local floor = CFrame.new(egg.Position.X, egg.Position.Y - egg.Size.Y / 2, egg.Position.Z)
+	for i = 1, 9 do
+		local turn = CFrame.Angles(0, i / 9 * math.pi * 2, 0)
+		local tall = i % 3 == 0
+		spike(model, floor * turn * CFrame.new(0, -0.4, -1.9) * CFrame.Angles(-0.4, 0, 0), if tall then 1 else 0.75, if tall then 4.2 else 2.4, look.Crystal, Enum.Material.Glass, 0.3)
+	end
+	-- frost spikes growing out of the shell
+	for i = 1, 7 do
+		local around, up = i * 2.4, 0.15 + (i % 3) * 0.35
+		local point = shell(egg, around, up, -0.2)
+		local out = (point - egg.Position).Unit
+		spike(model, CFrame.lookAt(point, point + out) * CFrame.Angles(-math.pi / 2, 0, 0), 0.55, 1.4, look.Frost, Enum.Material.Ice)
+	end
+	sparks(egg, look.Frost, 6, -1)
+end
+
+function eggStyles.Galaxy(model, egg, front, look)
+	local tilt = front * CFrame.Angles(math.rad(14), 0, math.rad(24))
+	ring(model, tilt, 3.4, 36, 0.28, look.Ring)
+	ring(model, tilt, 3.95, 40, 0.1, look.Glow)
+	-- stars hanging in the air and dotted on the shell
+	for i, spot in { Vector3.new(-3.6, 2.6, 0), Vector3.new(3.4, 3.4, 1), Vector3.new(3.8, -1.2, -0.6), Vector3.new(-3, -1.8, -1.4), Vector3.new(0.6, 4.4, 1.6) } do
+		local at = front * CFrame.new(spot)
+		local size = if i % 2 == 0 then 0.9 else 0.65
+		for _, axis in { Vector3.new(1, 0.22, 0.22), Vector3.new(0.22, 1, 0.22) } do
+			decorPart(model, "Part", axis * size, at, look.Ring, Enum.Material.Neon)
+		end
+	end
+	for i = 1, 14 do
+		local point = shell(egg, i * 2.4, -0.9 + (i % 7) * 0.3, 0)
+		decorPart(model, "Part", Vector3.one * 0.18, CFrame.new(point) * CFrame.Angles(0.7, 0.7, 0), Color3.new(1, 1, 1), Enum.Material.Neon)
+	end
+	sparks(egg, look.Glow, 5, 0.5)
+end
+
+function eggStyles.Jungle(model, egg, front, look)
+	-- two vines winding up the shell, with golden leaves
+	for vine = 0, 1 do
+		local start = vine * math.pi
+		local last = shell(egg, start, -1.2, 0.08)
+		for step = 1, 26 do
+			local around = start + step * 0.34
+			local point = shell(egg, around, -1.2 + step * 0.085, 0.08)
+			rod(model, last, point, 0.26, look.Vine, Enum.Material.Grass)
+			last = point
+			if step % 4 == 2 then
+				local out = (point - egg.Position).Unit
+				local side = if step % 8 == 2 then 1 else -1
+				local leaf = CFrame.lookAt(point + out * 0.25, point + out * 2) * CFrame.Angles(0, 0, side * 0.7) * CFrame.new(0, 0.5, 0)
+				ellipsoid(model, Vector3.new(0.6, 1.2, 0.18), leaf, look.Leaf, Enum.Material.Metal)
+			end
+		end
+	end
+	local floor = CFrame.new(egg.Position.X, egg.Position.Y - egg.Size.Y / 2 + 0.2, egg.Position.Z)
+	for i = 1, 8 do
+		local turn = CFrame.Angles(0, i / 8 * math.pi * 2, 0)
+		ellipsoid(model, Vector3.new(1.1, 0.25, 2.2), floor * turn * CFrame.new(0, 0, -2.2) * CFrame.Angles(0.35, 0, 0), if i % 2 == 0 then look.Leaf else look.Vine)
+	end
+	sparks(egg, look.Leaf, 4, 0.8)
+end
+
+function eggStyles.Cloud(model, egg, front, look)
+	-- a wing on each side: three rows of feathers fanning up and out
+	for _, side in { -1, 1 } do
+		local root = front * CFrame.new(side * 1.7, 0.2, 0.4)
+		for row, shape in { { 6, 3.2, 0 }, { 5, 2.3, -0.2 }, { 4, 1.5, -0.4 } } do
+			for i = 1, shape[1] do
+				local lift = math.rad(62 - (i - 1) * 19)
+				local length = shape[2] * (1 - (i - 1) * 0.08)
+				local feather = root * CFrame.new(0, 0, shape[3] * 0.6 + i * 0.02) * CFrame.Angles(0, 0, side * lift) * CFrame.new(side * length / 2, 0, 0)
+				ellipsoid(model, Vector3.new(length, 0.7, 0.22), feather, if row == 3 then look.Tip else look.Feather)
+			end
+		end
+	end
+	ring(model, CFrame.new(egg.Position + Vector3.new(0, egg.Size.Y / 2 + 1.1, 0)), 1.6, 28, 0.32, look.Halo)
+	-- puffs of cloud to sit on
+	local floor = CFrame.new(egg.Position.X, egg.Position.Y - egg.Size.Y / 2, egg.Position.Z)
+	for i = 1, 9 do
+		local turn = CFrame.Angles(0, i / 9 * math.pi * 2, 0)
+		ellipsoid(model, Vector3.one * (if i % 2 == 0 then 1.7 else 1.3), floor * turn * CFrame.new(0, 0.1, -2), look.Feather)
+	end
+	sparks(egg, look.Halo, 4, 0.5)
+end
+
+function DuckBuilder.islandEgg(island, key)
+	local egg = island:FindFirstChild("IslandEgg")
+	local look = Config.EggLooks[key]
+	if not egg or not look or island:FindFirstChild("EggDecor") then
+		return
+	end
+	-- the plain speckles and ring of the old egg
+	for _, child in island:GetDescendants() do
+		if child.Name == "Speckle" or child.Name == "Halo" then
+			child:Destroy()
+		end
+	end
+	egg.Color = look.Shell
+	egg.Material = look.Material or Enum.Material.SmoothPlastic
+	local model = Instance.new("Model")
+	model.Name = "EggDecor"
+	-- looking from the egg to the middle of the map, where players arrive from
+	local front = CFrame.lookAt(egg.Position, Vector3.new(0, egg.Position.Y, 0))
+	eggStyles[key](model, egg, front, look)
+	model.Parent = island
+end
+
 return DuckBuilder

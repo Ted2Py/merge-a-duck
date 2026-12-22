@@ -104,7 +104,7 @@ return function(ui)
 			end
 		end
 		if golden then
-			color = Config.GoldenEvent.Tint
+			color = Config.GoldenEvent.Tint or color
 		end
 		tint.TintColor = tint.TintColor:Lerp(color, math.min(1, step * 3))
 	end)
@@ -429,7 +429,7 @@ return function(ui)
 			end
 			local turn = CFrame.Angles(0, os.clock() * Config.MegaCoin.SpinSpeed, 0)
 			for _, part in coin:GetChildren() do
-				if part:IsA("BasePart") then
+				if part:IsA("BasePart") and part.Name ~= "Beacon" then
 					resting[part] = resting[part] or part.CFrame
 					part.CFrame = CFrame.new(resting[part].Position) * turn * resting[part].Rotation
 				end

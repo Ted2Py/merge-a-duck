@@ -130,11 +130,43 @@ GameConfig.Mutations = {
 }
 GameConfig.MutationLook = { RingRadius = 0.72, Stars = 3, OrbitSpeed = 1.4, RainbowSpeed = 0.35, ParticleRate = 3 }
 
+-- ============ ISLAND EGG MODELS ============
+-- Colours of each island's 3D egg (built by DuckBuilder.islandEgg)
+GameConfig.EggLooks = {
+	Volcano = { Shell = Color3.fromRGB(38, 26, 32), Glow = Color3.fromRGB(255, 120, 20), Ember = Color3.fromRGB(255, 70, 20), Rock = Color3.fromRGB(55, 38, 40) },
+	Frozen = { Shell = Color3.fromRGB(150, 215, 255), Material = Enum.Material.Ice, Crystal = Color3.fromRGB(120, 205, 255), Frost = Color3.fromRGB(235, 250, 255) },
+	Galaxy = { Shell = Color3.fromRGB(46, 18, 92), Ring = Color3.fromRGB(255, 205, 70), Glow = Color3.fromRGB(205, 120, 255) },
+	Jungle = { Shell = Color3.fromRGB(20, 140, 92), Vine = Color3.fromRGB(52, 105, 40), Leaf = Color3.fromRGB(245, 195, 50) },
+	Cloud = { Shell = Color3.fromRGB(250, 246, 235), Feather = Color3.fromRGB(255, 255, 255), Tip = Color3.fromRGB(255, 232, 160), Halo = Color3.fromRGB(255, 205, 50) },
+}
+
 -- ============ EVENTS AND RETENTION ============
 GameConfig.GoldenEvent = {
 	Every = 10 * 60, -- seconds between event starts
 	Duration = 60,
 	OrbMultiplier = 3,
+	Tint = Color3.fromRGB(255, 240, 190), -- screen colour while it runs
+}
+-- the pill at the top of the screen while the Golden Event runs
+GameConfig.GoldenBanner = {
+	Text = "GOLDEN EVENT  ·  %dx ORBS",
+	Width = 270, -- pixels; narrower screens shrink it
+	Height = 34,
+	Color = Color3.fromRGB(15, 23, 42),
+	Trim = Color3.fromRGB(255, 200, 60),
+	Slide = 0.3, -- seconds to slide in and out
+	Drop = 22, -- pixels it slides down from
+}
+-- the "Travel" button and its drop-down list; 0 is the Hub, -1 the Meadow,
+-- the rest are numbers in GameConfig.Islands
+GameConfig.TravelMenu = {
+	Order = { 0, -1, 1, 4, 2, 5, 3 },
+	HubName = "Hub / Plot",
+	Width = 116,
+	Height = 26,
+	ListWidth = 156,
+	RowHeight = 28,
+	Gap = 3,
 }
 GameConfig.Announce = {
 	MinTier = 5, -- Legendary and up, and mutations marked Announce, go to the whole server
@@ -253,7 +285,7 @@ GameConfig.Menu = {
 	-- the follow-duck switch sits under the hide arrow
 	CellOfHeight = 0.16, CellOfWidth = 0.15, MinCell = 46, MaxCell = 72, Gap = 6,
 	ToggleSize = 36, -- the little arrows that hide each side bar
-	Left = 10, TopLandscape = 0.16, TopPortrait = 0.29, MinTop = 52,
+	Left = 10, TopLandscape = 0.16, TopPortrait = 0.31, MinTop = 52,
 }
 GameConfig.PanelMotion = { Open = 0.22, Close = 0.12, Scale = 0.85, Slide = 0.05, Backdrop = 0.55 }
 GameConfig.ActionsHeight = { Landscape = 0.5, Portrait = 0.42 } -- Buy Egg / Merge / Rebirth column
@@ -267,6 +299,12 @@ GameConfig.Nameplate = {
 	Owned = Color3.fromRGB(255, 255, 255),
 	Own = Color3.fromRGB(120, 255, 140), -- your own plot, on your screen
 	Empty = Color3.fromRGB(175, 182, 205),
+	Plaque = Color3.fromRGB(30, 41, 59), -- backing of the sign and nameplate
+	Trim = Color3.fromRGB(250, 195, 50), -- gold edge (Own colour on your plot)
+	TextEdge = 2, -- black outline on the wooden sign's text, pixels
+	BillboardEdge = 0.07, -- same on the floating name, share of the text size
+	TrimThickness = 8, -- sign edge, pixels of its 50-per-stud canvas
+	SignSize = Vector3.new(6.4, 2.8, 0.4),
 }
 
 -- ============ WORLD TEXT ============
@@ -600,6 +638,7 @@ GameConfig.Popup = {
 	HeaderHeight = 42,
 	Slate = Color3.fromRGB(62, 74, 110), -- card and window borders
 	Claimed = Color3.fromRGB(50, 58, 86),
+	Owned = Color3.fromRGB(34, 197, 94), -- the Shop's OWNED pill
 	Glow = Color3.fromRGB(175, 255, 205), -- pulses round a ready CLAIM! button
 	GlowSeconds = 0.55,
 	Headers = {
@@ -617,6 +656,8 @@ GameConfig.HudImageZoom = 1.5
 GameConfig.HudImages = {
 	Shop = "rbxassetid://76008375001029", Index = "rbxassetid://92020010283262", Gifts = "rbxassetid://92492973898530", Quests = "rbxassetid://137602054576060", Daily = "rbxassetid://136597020320595", Codes = "rbxassetid://121023187079775",
 	Coin = "rbxassetid://97341677141406", Bag = "rbxassetid://77010165768924", Egg = "rbxassetid://78782356806038", Merge = "rbxassetid://135147466785824", Trophy = "rbxassetid://83446509727158",
+	-- Pass 13 art (icons_pass13/): paste ids after uploading
+	LuckBoost = "", SoundOn = "", SoundOff = "",
 
 }
 
@@ -626,7 +667,7 @@ GameConfig.EggImages = { Meadow = "", Volcano = "", Frozen = "", Galaxy = "", Ju
 
 -- where the middle of the BUY / MERGE / REBIRTH column sits (share of screen
 -- height); lower in portrait so the message banners fit above it
-GameConfig.ActionsCentre = { Landscape = 0.42, Portrait = 0.49 }
+GameConfig.ActionsCentre = { Landscape = 0.42, Portrait = 0.505 }
 
 -- ============ INDEX MILESTONES ============
 -- A "discovery" is one rarity + island + mutation combination ever owned.
@@ -686,7 +727,14 @@ GameConfig.MegaCoin = {
 	Every = 150, -- seconds
 	Lifetime = 100, -- disappears after this
 	Size = 8, -- studs across
-	Distance = 16, -- from the island centre, away from the bridge
+	-- it lands anywhere flat and clear on the island
+	IslandRadius = 26,
+	EdgeMargin = 2, -- kept between the coin and the cliff
+	EggClearance = 9, -- from the island centre (egg pedestal)
+	CrystalClearance = 3, -- gap to a crystal
+	PropClearance = 1, -- gap to trees, rocks and portals
+	Tries = 60,
+	Beam = { Height = 90, Width = 1.6, Color = Color3.fromRGB(255, 200, 40), Transparency = 0.7 },
 	Radius = 7, -- walk this close to burst it
 	Orbs = 15,
 	ValueTimes = 2, -- each orb is worth the island's CrystalValue times this

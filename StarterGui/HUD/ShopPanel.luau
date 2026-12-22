@@ -61,12 +61,15 @@ return function(ui)
 		local card, name, about, buy
 		if key == "LuckBoost" then
 			-- full width: its odds have to be readable next to the button
-			card = ui.card(list, 2, 128)
+			card = ui.card(list, 2, 148)
 			local holder = Icons.holder(card, UDim2.fromOffset(30, 30), UDim2.fromOffset(40, 40))
 			Icons.draw(ICONS[key], holder)
 			name = ui.label(card, UDim2.fromOffset(58, 8), UDim2.new(0.64, -60, 0, 26), 21, Enum.TextXAlignment.Left)
-			about = ui.label(card, UDim2.fromOffset(12, 54), UDim2.new(1, -24, 0, 68), 14, Enum.TextXAlignment.Left)
+			about = ui.label(card, UDim2.fromOffset(8, 54), UDim2.new(1, -16, 1, -60), 14, Enum.TextXAlignment.Left)
 			about.TextWrapped = true
+			about.TextYAlignment = Enum.TextYAlignment.Top
+			about.LineHeight = 1.1
+			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) }, about)
 			buy = panel("TextButton", "Buy", Config.Theme.Gold, UDim2.new(0.34, -8, 0, 40), UDim2.new(0.66, 0, 0, 8), card)
 			style(buy, 20)
 		else
@@ -101,12 +104,17 @@ return function(ui)
 		local normal, lucky = Config.EggOdds(false, nil, rebirths, bonus), Config.EggOdds(true, nil, rebirths, bonus)
 		local parts = {}
 		for index = boost.MinTier, #Config.Tiers do
-			table.insert(parts, Config.Tiers[index].Name .. " " .. percent(normal[index]) .. ">" .. percent(lucky[index]))
+			table.insert(parts, Config.Tiers[index].Name .. " " .. percent(normal[index]) .. " → " .. percent(lucky[index]))
 		end
-		cards.LuckBoost.about.Text = boost.Duration / 60 .. " min, all eggs x" .. boost.Multiplier .. " Rare+. Basic egg: " .. table.concat(parts, ", ")
+		-- two tiers to a line, so it never breaks in the middle of one
+		local lines = { boost.Duration / 60 .. " min: x" .. boost.Multiplier .. " Rare+ luck on every egg", "Basic egg now:" }
+		for index = 1, #parts, 2 do
+			table.insert(lines, parts[index] .. (if parts[index + 1] then "   ·   " .. parts[index + 1] else ""))
+		end
+		cards.LuckBoost.about.Text = table.concat(lines, "\n")
 	end
 
-	local oddsBox = ui.card(list, 10, 296)
+	local oddsBox = ui.card(list, 10, 278)
 	oddsBox.Name = "EggOdds"
 	oddsBox.BackgroundColor3 = Config.Theme.Track
 	local function text(parent, properties, maxSize)
@@ -122,11 +130,10 @@ return function(ui)
 		rows[index] = text(oddsBox, { Position = UDim2.fromOffset(10, 8 + index * 24), Size = UDim2.new(1, -20, 0, 22) }, 18)
 		rows[index].TextColor3 = tier.Color
 	end
-	text(oddsBox, { Position = UDim2.fromOffset(10, 178), Size = UDim2.new(1, -20, 0, 16), Text = "Rounded values may not total exactly 100%." }, 13)
-	text(oddsBox, { Position = UDim2.fromOffset(10, 198), Size = UDim2.new(1, -20, 0, 22), Text = "MUTATION CHANCE (every egg)" }, 18)
+	text(oddsBox, { Position = UDim2.fromOffset(10, 180), Size = UDim2.new(1, -20, 0, 22), Text = "MUTATION CHANCE (every egg)" }, 18)
 	local mutationRows = {}
 	for index, mutation in Config.Mutations do
-		local line = text(oddsBox, { Position = UDim2.fromOffset(10, 198 + index * 23), Size = UDim2.new(1, -20, 0, 21), Text = mutation.Name .. "  " .. percent(mutation.Chance) .. "   (sells x" .. mutation.Multiplier .. ")" }, 17)
+		local line = text(oddsBox, { Position = UDim2.fromOffset(10, 180 + index * 23), Size = UDim2.new(1, -20, 0, 21), Text = mutation.Name .. "  " .. percent(mutation.Chance) .. "   (sells x" .. mutation.Multiplier .. ")" }, 17)
 		line.TextColor3 = mutation.Color
 		mutationRows[index] = line
 	end
@@ -219,8 +226,8 @@ return function(ui)
 			local item = Config.Shop[key]
 			card.frame.Visible = not item.PaidRandom or player:GetAttribute("PaidRandomAllowed") == true
 			local owned = player:GetAttribute("Has_" .. key) == true
-			card.buy.Text = if owned then "✔ OWNED" else "R$ " .. card.price
-			card.buy.BackgroundColor3 = if owned then Config.Popup.Claimed else Config.Theme.Gold
+			card.buy.Text = if owned then "✓ OWNED" else "R$ " .. card.price
+			card.buy.BackgroundColor3 = if owned then Config.Popup.Owned else Config.Theme.Gold
 		end
 	end
 	ui.refresh = refresh

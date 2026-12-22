@@ -115,17 +115,53 @@ local function burstOrb(player, from, position, color, value, delay, lifetime)
 	Debris:AddItem(orb, lifetime)
 end
 
+-- Is a coin standing at `at` clear of the crystals and of everything built on the island?
+local function clearSpot(model, ground, at, settings)
+	local half = settings.Size / 2
+	for _, node in nodes do
+		if (node.position - at).Magnitude < half + settings.CrystalClearance then
+			return false
+		end
+	end
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace.World.Islands, workspace.World.Decor }
+	local reach = settings.Size + settings.PropClearance * 2
+	-- a box from just above the grass to the top of the coin
+	for _, part in workspace:GetPartBoundsInBox(CFrame.new(at + Vector3.new(0, half + 1, 0)), Vector3.new(reach, settings.Size, reach), params) do
+		if part ~= ground and part.Transparency < 1 then
+			return false
+		end
+	end
+	return true
+end
+
+-- a random flat spot on the island; falls back to the back of the island
+local function coinSpot(model, ground, top, settings)
+	local centre = Vector3.new(ground.Position.X, top, ground.Position.Z)
+	local outer = settings.IslandRadius - settings.Size / 2 - settings.EdgeMargin
+	for _ = 1, settings.Tries do
+		local angle = random:NextNumber(0, math.pi * 2)
+		local distance = random:NextNumber(settings.EggClearance, outer)
+		local at = centre + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
+		if clearSpot(model, ground, at, settings) then
+			return at
+		end
+	end
+	return centre + (ground.Position * Vector3.new(1, 0, 1)).Unit * settings.EggClearance
+end
+
 function Crystals.dropCoin(index)
 	local settings = Config.MegaCoin
 	local island = Config.Place(index)
-	local ground = workspace.World.Islands[island.Key].Ground
+	local islandModel = workspace.World.Islands[island.Key]
+	local ground = islandModel.Ground
 	local top = ground.Position.Y + ground.Size.X / 2
-	local outward = (ground.Position * Vector3.new(1, 0, 1)).Unit
-	local position = Vector3.new(ground.Position.X, top, ground.Position.Z) + outward * settings.Distance
 
 	if coin then
 		coin.model:Destroy()
 	end
+	local position = coinSpot(islandModel, ground, top, settings)
 	local model = Instance.new("Model")
 	model.Name = "MegaCoin"
 	local centre = CFrame.new(position + Vector3.new(0, settings.Size / 2 + 1, 0))
@@ -146,6 +182,13 @@ function Crystals.dropCoin(index)
 	light.Color, light.Range, light.Brightness = body.Color, 18, 2
 	light.Parent = body
 	model.PrimaryPart = body
+	-- a tall soft beam so it can be spotted from anywhere (a cylinder stood on end)
+	local beam = settings.Beam
+	local pillar = disc(beam.Height, beam.Width, beam.Color, Enum.Material.Neon)
+	pillar.Name = "Beacon"
+	pillar.Transparency = beam.Transparency
+	pillar.CastShadow = false
+	pillar.CFrame = CFrame.new(position + Vector3.new(0, settings.Size + 1 + beam.Height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model.Parent = workspace.World
 	coin = { island = index, position = position, model = model, taken = {} }

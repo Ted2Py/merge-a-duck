@@ -44,23 +44,98 @@ return function(ui)
 	end
 	local announceBanner = makeBanner("AnnounceBanner", 0, 0.235, 0.44, 0.07)
 	announceBanner:FindFirstChildOfClass("UISizeConstraint").MinSize = Vector2.new(240, 36)
-	local goldenBanner = makeBanner("GoldenBanner", 1, 0.99, 0.42, 0.085) -- bottom centre, between stick and jump
-	goldenBanner.BackgroundColor3 = Color3.fromRGB(230, 160, 20)
+	-- Golden Event: a small dark pill with a gold glow and a countdown bar
+	local pill = Config.GoldenBanner
+	local function plain(className, properties, parent)
+		local object = make(className, properties, parent)
+		object:SetAttribute("Plain", true) -- UIKit adds no border or shading
+		return object
+	end
+	local goldenBanner = plain("Frame", { Name = "GoldenBanner", AnchorPoint = Vector2.new(0.5, 0), BackgroundColor3 = pill.Color, BorderSizePixel = 0, Visible = false, ZIndex = 4 }, gui)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, goldenBanner)
+	local glow = make("UIStroke", { Name = "Border", Color = pill.Trim, Thickness = 2.5 }, goldenBanner)
+	game:GetService("TweenService"):Create(glow, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.55 }):Play()
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(165, 170, 190)) }, goldenBanner)
+	local goldIcon = Icons.holder(goldenBanner, UDim2.new(0, 20, 0.5, -1), UDim2.fromOffset(24, 24), 5)
+	Icons.draw("Coins", goldIcon)
+	local function goldText(position, size, alignment, color)
+		local label = plain("TextLabel", { Position = position, Size = size, BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = color, TextXAlignment = alignment, ZIndex = 5, Text = "" }, goldenBanner)
+		make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 9 }, label)
+		return label
+	end
+	local goldTitle = goldText(UDim2.new(0, 38, 0, 5), UDim2.new(1, -92, 1, -13), Enum.TextXAlignment.Center, Color3.new(1, 1, 1))
+	goldTitle.Text = string.format(pill.Text, Config.GoldenEvent.OrbMultiplier)
+	local goldTime = goldText(UDim2.new(1, -52, 0, 5), UDim2.fromOffset(38, pill.Height - 13), Enum.TextXAlignment.Right, pill.Trim)
+	local track = plain("Frame", { Name = "Countdown", Position = UDim2.new(0, 22, 1, -6), Size = UDim2.new(1, -44, 0, 3), BackgroundColor3 = Color3.fromRGB(51, 65, 85), BorderSizePixel = 0, ZIndex = 5 }, goldenBanner)
+	local timeLeft = plain("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = pill.Trim, BorderSizePixel = 0, ZIndex = 5 }, track)
 
-	-- both message banners sit under the two rows of travel pills, which hang under the coin bar
+	-- the message banners stack under the coin bar: Travel button, Golden Event,
+	-- announcement, toast
+	local goldenOn, goldenSlot = false, 0
 	local function placeBanner()
-		local portrait = gui.AbsoluteSize.Y > gui.AbsoluteSize.X
+		local size = gui.AbsoluteSize
+		local portrait = size.Y > size.X
 		local bar = gui.TopBar
-		local top = bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6 + 52 + 3
+		local top = bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6
+		local travel = gui:FindFirstChild("Travel")
+		if travel and travel.Visible then
+			top += Config.TravelMenu.Height + 4
+		end
+		goldenSlot = top
+		goldenBanner.Size = UDim2.fromOffset(math.min(pill.Width, size.X - 24), pill.Height)
+		if goldenOn then
+			goldenBanner.Position = UDim2.new(0.5, 0, 0, goldenSlot)
+			top += pill.Height + 4
+		end
 		announceBanner.Position = UDim2.new(0.5, 0, 0, top)
 		announceBanner.Size = UDim2.fromScale(if portrait then 0.42 else 0.35, if portrait then 0.05 else 0.07)
-		local under = top + math.max(36, announceBanner.Size.Y.Scale * gui.AbsoluteSize.Y) + 2
+		local under = top + math.max(36, announceBanner.Size.Y.Scale * size.Y) + 2
 		gui.Toast.Position = UDim2.new(0.5, 0, 0, under)
 		gui.Toast.Size = UDim2.fromScale(if portrait then 0.34 else 0.35, if portrait then 0.037 else 0.08)
 	end
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeBanner)
-	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeBanner)
+	-- after a turn of the phone the coin bar settles a moment later, so place again
+	local function replace()
+		task.defer(placeBanner)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(replace)
+	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(replace)
+	gui.TopBar:GetPropertyChangedSignal("AbsolutePosition"):Connect(replace)
 	task.defer(placeBanner)
+	ui.placeBanner = placeBanner
+
+	local slideToken = 0
+	local function setGolden(on)
+		if on == goldenOn then
+			return
+		end
+		goldenOn = on
+		slideToken += 1
+		local token = slideToken
+		local tweens = game:GetService("TweenService")
+		placeBanner()
+		local home = UDim2.new(0.5, 0, 0, goldenSlot)
+		local above = home - UDim2.fromOffset(0, pill.Drop)
+		if on then
+			goldenBanner.Position = above
+			goldenBanner.Visible = true
+			local slide = tweens:Create(goldenBanner, TweenInfo.new(pill.Slide, Enum.EasingStyle.Back), { Position = home })
+			-- the screen may have turned while it slid: settle in the current slot
+			slide.Completed:Connect(function()
+				if goldenOn then
+					placeBanner()
+				end
+			end)
+			slide:Play()
+			ui.play("Announce")
+		else
+			tweens:Create(goldenBanner, TweenInfo.new(pill.Slide, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Position = above }):Play()
+			task.delay(pill.Slide, function()
+				if token == slideToken then
+					goldenBanner.Visible = false
+				end
+			end)
+		end
+	end
 
 	local bannerToken = 0
 	local function showBanner(text, color)
@@ -569,7 +644,7 @@ return function(ui)
 	mute:FindFirstChildOfClass("UIPadding"):Destroy()
 	mute:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 10)
 	mute.Text = ""
-	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.72, 0.72))
+	local speaker = Icons.holder(mute, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.64, 0.64))
 	Icons.draw("SoundOn", speaker)
 	local muted = false
 	mute.Activated:Connect(function()
@@ -592,16 +667,11 @@ return function(ui)
 	task.spawn(function()
 		while true do
 			refreshGifts()
-			local left = math.ceil((ReplicatedStorage:GetAttribute("GoldenEndsAt") or 0) - workspace:GetServerTimeNow())
+			local left = (ReplicatedStorage:GetAttribute("GoldenEndsAt") or 0) - workspace:GetServerTimeNow()
+			setGolden(left > 0)
 			if left > 0 then
-				if not goldenBanner.Visible then
-					goldenBanner.Visible = true
-					ui.pop(goldenBanner)
-					ui.play("Announce")
-				end
-				goldenBanner.Text = "GOLDEN EVENT: " .. Config.GoldenEvent.OrbMultiplier .. "x ORB VALUE! " .. left .. "s"
-			else
-				goldenBanner.Visible = false
+				goldTime.Text = math.ceil(left) .. "s"
+				timeLeft.Size = UDim2.fromScale(math.clamp(left / Config.GoldenEvent.Duration, 0, 1), 1)
 			end
 			task.wait(0.25)
 		end

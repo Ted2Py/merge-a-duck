@@ -139,14 +139,27 @@ style(codesTitle, 30)
 local closeButton = panel("TextButton", "Close", Color3.fromRGB(220, 80, 80), UDim2.fromScale(0.18, 0.24), UDim2.fromScale(0.82, 0), codesWindow)
 closeButton.Text = "X"
 style(closeButton, 26)
-local codeBox = panel("TextBox", "CodeBox", Color3.fromRGB(25, 28, 45), UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.32), codesWindow)
+local codeBox = panel("TextBox", "CodeBox", Color3.fromRGB(25, 28, 45), UDim2.fromScale(1, 0.25), UDim2.fromScale(0, 0.27), codesWindow)
 codeBox.Text = ""
 codeBox.PlaceholderText = "Type code here"
 codeBox.ClearTextOnFocus = false
 style(codeBox, 30)
-local redeemButton = panel("TextButton", "Redeem", Color3.fromRGB(70, 200, 90), UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7), codesWindow)
+local redeemButton = panel("TextButton", "Redeem", Color3.fromRGB(70, 200, 90), UDim2.fromScale(1, 0.25), UDim2.fromScale(0, 0.55), codesWindow)
 redeemButton.Text = "REDEEM"
 style(redeemButton, 30)
+-- the result of a code, inside the popup so nothing can cover it
+local codeStatus = make("TextLabel", { Name = "Status", Position = UDim2.fromScale(0, 0.83), Size = UDim2.fromScale(1, 0.19), BorderSizePixel = 0, ZIndex = 6, Visible = false }, codesWindow)
+codeStatus:SetAttribute("Plain", true)
+make("UICorner", { CornerRadius = UDim.new(0.3, 0) }, codeStatus)
+style(codeStatus, 18)
+local function showCodeStatus(text, good)
+	codeStatus.Text = text
+	codeStatus.BackgroundColor3 = if good then Color3.fromRGB(22, 163, 74) else Color3.fromRGB(200, 36, 36)
+	codeStatus.Visible = true
+end
+codeBox.Focused:Connect(function()
+	codeStatus.Visible = false
+end)
 
 local toast = make("TextLabel", {
 	Name = "Toast",
@@ -155,6 +168,7 @@ local toast = make("TextLabel", {
 	Size = UDim2.fromScale(0.6, 0.08),
 	BackgroundTransparency = 1,
 	Visible = false,
+	ZIndex = 200, -- above every window
 }, gui)
 style(toast, 36)
 make("UIScale", {}, toast)
@@ -314,6 +328,7 @@ mergeButton.Activated:Connect(function()
 end)
 codesButton.Activated:Connect(function()
 	pop(codesButton)
+	codeStatus.Visible = false
 	ui.toggle(codesWindow)
 end)
 closeButton.Activated:Connect(function()
@@ -396,16 +411,23 @@ feedbackRemote.OnClientEvent:Connect(function(kind, amount, text, tier, model, _
 		play("Code")
 		pop(coins)
 		shake(coins)
-		ui.setOpen(codesWindow, false)
 		codeBox.Text = ""
+		showCodeStatus("Redeemed! +" .. short(amount) .. " coins & a " .. text .. " duck", true)
 		float("+" .. short(amount) .. " coins", Color3.fromRGB(255, 220, 60))
-		showToast("Code redeemed: coins + a " .. text .. " duck!", Config.Tiers[tier].Color)
+		if not codesWindow.Visible then -- otherwise the popup's own banner says it
+			showToast("Code redeemed: coins + a " .. text .. " duck!", Config.Tiers[tier].Color)
+		end
 	elseif kind == "Error" then
 		play("Error")
 		-- the 4th argument names which button the error came from
 		local source = { BuyEgg = eggButton, Rebirth = rebirthButton, Merge = mergeButton, Codes = redeemButton, Shop = gui:FindFirstChild("Shop"), Gifts = gui:FindFirstChild("Gifts"), Quests = gui:FindFirstChild("Quests"), Daily = gui:FindFirstChild("Daily") }
 		shake(source[tier] or eggButton)
-		showToast(text, Color3.fromRGB(255, 130, 130))
+		if tier == "Codes" then
+			showCodeStatus(text, false)
+		end
+		if tier ~= "Codes" or not codesWindow.Visible then
+			showToast(text, Color3.fromRGB(255, 130, 130))
+		end
 	end
 end)
 
@@ -465,35 +487,82 @@ require(gui:WaitForChild("ShopPanel"))(ui)
 require(gui:WaitForChild("ExtrasPanel"))(ui) -- banners, index, gifts, music
 require(gui:WaitForChild("RewardsPanel"))(ui) -- quests and daily rewards
 require(gui:WaitForChild("WorldFX"))(ui) -- islands, bobbing, hatch animation
--- Rebirth unlocks: island fast-travel pills, Auto-Hatch and Multi-Hatch
+-- Rebirth unlocks: the Travel menu, Auto-Hatch and Multi-Hatch
 do
 	local unlocks = Config.Unlocks
-	-- two rows of pills: spawn, the Meadow and the five locked islands
-	local travelRow = make("Frame", { Name = "Travel", AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Size = UDim2.fromOffset(236, 52), Visible = false }, gui)
-	make("UIGridLayout", { CellSize = UDim2.fromOffset(56, 24), CellPadding = UDim2.fromOffset(4, 4), FillDirectionMaxCells = 4, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, travelRow)
-	local pills = {}
-	for index = -1, #Config.Islands do
-		local island = if index == -1 then Config.Meadow else Config.Islands[index]
-		local color = if island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)
-		local pill = panel("TextButton", "Go" .. index, color, UDim2.fromOffset(60, 28), UDim2.new(), travelRow)
-		-- listed in unlock order
-		pill.LayoutOrder = if index == 0 then -2 elseif index == -1 then -1 else island.Rebirths
-		pill.Text = if island then island.Name:match("^%S+") else "Spawn"
-		style(pill, 15)
-		pill.Activated:Connect(function()
-			pop(pill)
+	-- one "Travel" button that drops down a list of places
+	local look = Config.TravelMenu
+	local travel = make("Frame", { Name = "Travel", AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Size = UDim2.fromOffset(look.Width, look.Height), Visible = false, ZIndex = 2 }, gui)
+	local toggle = panel("TextButton", "TravelToggle", Color3.fromRGB(37, 99, 235), UDim2.fromScale(1, 1), UDim2.new(), travel)
+	toggle:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+	toggle.Text = "Travel ▼"
+	style(toggle, 18)
+	local rows = #look.Order
+	local list = panel("Frame", "TravelList", Config.Theme.Window, UDim2.fromOffset(look.ListWidth, rows * (look.RowHeight + look.Gap) + look.Gap), UDim2.new(0.5, 0, 1, 4), travel)
+	list.AnchorPoint = Vector2.new(0.5, 0)
+	list.Visible = false
+	list:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 12)
+	list:FindFirstChildOfClass("UIPadding"):Destroy()
+	local function setList(open)
+		list.Visible = open
+		travel.ZIndex = if open then 40 else 2 -- over everything only while open
+		toggle.Text = if open then "Travel ▲" else "Travel ▼"
+		if open then
+			pop(list)
+		end
+	end
+	local function placeFor(index)
+		return if index == -1 then Config.Meadow else Config.Islands[index]
+	end
+	local entries = {}
+	for order, index in look.Order do
+		local island = placeFor(index)
+		local row = panel("TextButton", "Go" .. index, Config.Theme.Grey, UDim2.new(1, -look.Gap * 2, 0, look.RowHeight), UDim2.fromOffset(look.Gap, look.Gap + (order - 1) * (look.RowHeight + look.Gap)), list)
+		row:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+		style(row, 16)
+		row.Activated:Connect(function()
+			pop(row)
+			local needed = island and island.Rebirths or 0
+			if (player:GetAttribute("Rebirths") or 0) < needed then
+				play("Error")
+				shake(row)
+				showToast(island.Key .. " needs " .. needed .. (if needed == 1 then " Rebirth" else " Rebirths"), Color3.fromRGB(255, 130, 130))
+				return
+			end
+			play("Collect")
 			actionRemote:FireServer("Travel", index)
+			setList(false)
 		end)
-		pills[index] = pill
+		entries[index] = row
+	end
+	toggle.Activated:Connect(function()
+		pop(toggle)
+		play("Collect")
+		setList(not list.Visible)
+	end)
+	-- an opening window closes the list
+	for _, child in gui:GetChildren() do
+		if child.Name:match("Window$") then
+			child:GetPropertyChangedSignal("Visible"):Connect(function()
+				if child.Visible then
+					setList(false)
+				end
+			end)
+		end
 	end
 
 	-- under the coin bar, wherever that ends on this screen
 	local function placeTravel()
 		local bar = gui.TopBar
-		travelRow.Position = UDim2.fromOffset(gui.AbsoluteSize.X / 2, bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6)
+		travel.Position = UDim2.fromOffset(gui.AbsoluteSize.X / 2, bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y + 6)
 	end
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeTravel)
-	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeTravel)
+	-- after a turn of the phone the coin bar settles a moment later, so place again
+	local function replace()
+		task.defer(placeTravel)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(replace)
+	gui.TopBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(replace)
+	gui.TopBar:GetPropertyChangedSignal("AbsolutePosition"):Connect(replace)
 	task.defer(placeTravel)
 
 	-- both sit beside the BUY EGG column, level with Merge and Rebirth
@@ -509,10 +578,14 @@ do
 	local auto = false
 	local function refreshUnlocks()
 		local rebirths = player:GetAttribute("Rebirths") or 0
-		travelRow.Visible = rebirths >= unlocks.FastTravel
-		for index, pill in pills do
-			local island = if index == -1 then Config.Meadow else Config.Islands[index]
-			pill.Visible = not island or rebirths >= island.Rebirths
+		travel.Visible = rebirths >= unlocks.FastTravel
+		ui.placeBanner()
+		for index, row in entries do
+			local island = placeFor(index)
+			local locked = island ~= nil and rebirths < island.Rebirths
+			local name = if index == 0 then look.HubName else island.Key
+			row.Text = if locked then "🔒 " .. name else name
+			row.BackgroundColor3 = if locked then Config.Theme.Grey elseif island then island.Color:Lerp(Color3.new(0, 0, 0), 0.3) else Color3.fromRGB(55, 150, 85)
 		end
 		autoButton.Visible = rebirths >= unlocks.AutoHatch
 		autoButton.Text = if auto then "AUTO\nON" else "AUTO\nOFF"
@@ -608,20 +681,20 @@ end
 
 UIKit.apply(ui) -- shared look, applied last
 
--- your own plot's nameplate is green on your screen
+-- your own plot's nameplate has a green edge on your screen
 local function markPlot()
 	local index = player:GetAttribute("PlotIndex")
 	if not index then
 		return
 	end
 	local floor = workspace:WaitForChild("World"):WaitForChild("Plots"):WaitForChild("Plot" .. index):WaitForChild("Floor")
-	local label = floor:WaitForChild("Nameplate"):WaitForChild("Label")
+	local trim = floor:WaitForChild("Nameplate"):WaitForChild("Label"):WaitForChild("Trim")
 	local function paint()
-		if label.TextColor3 ~= Config.Nameplate.Own then
-			label.TextColor3 = Config.Nameplate.Own
+		if trim.Color ~= Config.Nameplate.Own then
+			trim.Color = Config.Nameplate.Own
 		end
 	end
-	label:GetPropertyChangedSignal("TextColor3"):Connect(paint)
+	trim:GetPropertyChangedSignal("Color"):Connect(paint)
 	paint()
 end
 player:GetAttributeChangedSignal("PlotIndex"):Connect(markPlot)

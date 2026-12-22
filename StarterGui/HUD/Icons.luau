@@ -174,7 +174,7 @@ function draw.Sparkle(f)
 end
 
 -- drawing name -> GameConfig.HudImages name, where they differ
-local ALIAS = { Coins = "Coin", Rebirth = "Trophy" }
+local ALIAS = { Coins = "Coin", Rebirth = "Trophy", Clover = "LuckBoost" }
 
 -- Fills a square frame with the named icon, replacing what was there
 function Icons.draw(name, holder)

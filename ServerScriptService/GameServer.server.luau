@@ -75,14 +75,62 @@ local function folderIn(parent, name)
 	return folder
 end
 
+-- a dark slate plaque with a gold edge behind a name
+local function dressPlaque(label, parent, edge)
+	local look = Config.Nameplate
+	label.BackgroundColor3 = look.Plaque
+	label.BackgroundTransparency = 0
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextWrapped = true
+	label.TextColor3 = look.Owned
+	label.TextStrokeTransparency = 1
+	label:SetAttribute("Styled", true) -- WorldFX leaves it alone
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.18, 0)
+	corner.Parent = parent
+	local trim = Instance.new("UIStroke")
+	trim.Name = "Trim"
+	trim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	trim.Color = look.Trim
+	trim.Thickness = edge
+	trim.Parent = parent
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft, padding.PaddingRight = UDim.new(0.05, 0), UDim.new(0.05, 0)
+	padding.PaddingTop, padding.PaddingBottom = UDim.new(0.08, 0), UDim.new(0.08, 0)
+	padding.Parent = parent
+end
+
+local function outline(label, thickness, sizing)
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.Color = Color3.new(0, 0, 0)
+	stroke.StrokeSizingMode = sizing
+	stroke.Thickness = thickness
+	stroke.Parent = label
+end
+
 -- the floating name over each plot, and the matching wooden sign
 local function setSign(index, ownerName, rebirths)
 	local text = if ownerName
 		then ownerName .. "'s Plot" .. (if rebirths > 0 then " [R" .. rebirths .. "]" else "")
 		else "Empty Plot"
 	local plot = plotModel(index)
-	plot.PlotSign.SurfaceGui.TextLabel.Text = text
 	local look = Config.Nameplate
+	local sign = plot.PlotSign
+	local plate = sign.SurfaceGui.TextLabel
+	if not plate:FindFirstChild("Trim") then
+		sign.Size = look.SignSize
+		sign.Color = look.Plaque
+		sign.Material = Enum.Material.SmoothPlastic
+		dressPlaque(plate, plate, look.TrimThickness)
+		plate.AnchorPoint = Vector2.new(0.5, 0.5)
+		plate.Position = UDim2.fromScale(0.5, 0.5)
+		plate.Size = UDim2.new(1, -look.TrimThickness * 2, 1, -look.TrimThickness * 2)
+		outline(plate, look.TextEdge, Enum.StrokeSizingMode.FixedSize)
+	end
+	plate.Text = text
 	local board = plot.Floor:FindFirstChild("Nameplate")
 	if not board then
 		board = Instance.new("BillboardGui")
@@ -92,12 +140,11 @@ local function setSign(index, ownerName, rebirths)
 		board.MaxDistance = look.MaxDistance
 		local label = Instance.new("TextLabel")
 		label.Name = "Label"
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.FredokaOne
-		label.TextScaled = true
-		label.TextStrokeTransparency = 0
-		label:SetAttribute("Styled", true) -- keep its own distance and look
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.Position = UDim2.fromScale(0.5, 0.5)
+		label.Size = UDim2.fromScale(0.94, 0.86)
+		dressPlaque(label, label, 2.5)
+		outline(label, look.BillboardEdge, Enum.StrokeSizingMode.ScaledSize)
 		label.Parent = board
 		board.Parent = plot.Floor
 	end
@@ -106,6 +153,9 @@ local function setSign(index, ownerName, rebirths)
 end
 for index = 1, plotCount do
 	setSign(index)
+end
+for _, island in Config.Islands do
+	DuckBuilder.islandEgg(world.Islands:WaitForChild(island.Key), island.Key)
 end
 
 -- A finished duck model standing on `spot` (height = floorTop), facing `rotation`
@@ -672,11 +722,11 @@ local function redeem(player, text)
 	local reward = Config.Codes[code]
 	local data = session.data
 	if not reward then
-		return refuse("That code doesn't exist")
+		return refuse("Invalid code - check the spelling")
 	elseif not session.canSave then
 		return refuse("Your save didn't load - try again after rejoining")
 	elseif data.codes[code] then
-		return refuse("You already used that code")
+		return refuse("Already Redeemed - you used that code")
 	elseif #data.ducks >= Config.MaxDucks(data) then
 		return refuse("Make room on your plot first")
 	end
